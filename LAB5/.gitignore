@@ -1,0 +1,6 @@
+# A PKI created by pki.sh holds private keys: it must never be committed.
+pki/
+
+# Signatures and signer certificates made while trying the script out.
+*.sig
+*.signer.pem

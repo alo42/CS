@@ -1,0 +1,75 @@
+#!/usr/bin/expect -f
+#
+# Interactive check for Laboratory Work No. 5.
+#
+# Run from the LAB5 directory with:  expect tests/test_interactive.exp
+#
+# test_pki.sh hands every passphrase over in environment variables.  This
+# script covers the other way of using pki.sh: with no variables set, OpenSSL
+# asks for each passphrase on the terminal.  expect runs pki.sh inside a
+# pseudo-terminal, answers the prompts as a person would, and then checks
+# that the keys really are protected by the passphrases that were typed.
+
+set timeout 180
+log_user 0
+
+set lab  [file normalize [file join [file dirname [info script]] ..]]
+set pki  [file join $lab pki.sh]
+set work [exec mktemp -d]
+set dir  [file join $work pki]
+set doc  [file join $work document.txt]
+set ca   "typed-ca-passphrase"
+set user "typed-user-passphrase"
+
+set fh [open $doc w]; puts $fh "Signed with passphrases typed at the prompt."; close $fh
+
+set passed 0
+set failed 0
+proc result {ok text} {
+    global passed failed
+    if {$ok} { incr passed; puts "  ok    $text" } else { incr failed; puts "  FAIL  $text" }
+}
+
+# Run one pki.sh command with no passphrase variables, answering every
+# prompt: the CA passphrase when the prompt names ca.key (or during init,
+# when every key is the CA's), the user's passphrase otherwise.
+proc pki_step {expected_prompts all_ca args} {
+    global pki dir ca user
+    set prompts 0
+    spawn env -u PKI_CA_PASS -u PKI_USER_PASS PKI_DIR=$dir $pki {*}$args
+    expect {
+        -re {ca\.key:} { send "$ca\r"; incr prompts; exp_continue }
+        -re {[Pp]ass ?[Pp]hrase[^\n]*:} {
+            if {$all_ca} { send "$ca\r" } else { send "$user\r" }
+            incr prompts; exp_continue
+        }
+        eof
+    }
+    set status [lindex [wait] 3]
+    set shown [string map [list [file dirname $dir]/ {}] [join $args { }]]
+    result [expr {$status == 0 && $prompts == $expected_prompts}] \
+        "pki.sh $shown: $prompts passphrase prompt(s) answered, exit $status"
+}
+
+# A key opens with this passphrase (and only this one)?
+proc opens_with {key pass} {
+    expr {[catch {exec openssl pkey -in $key -passin pass:$pass -noout < /dev/null 2>@1}] == 0}
+}
+
+puts "\nInteractive use: OpenSSL asks for every passphrase"
+#        prompts  all-CA  command
+pki_step 4        1       init
+pki_step 4        0       issue bob
+pki_step 1        0       sign bob $doc
+pki_step 0        0       verify $doc
+
+set cakey [file join $dir ca private ca.key]
+set bobkey [file join $dir users bob bob.key]
+result [opens_with $cakey $ca]           "the CA key opens with the passphrase typed at init"
+result [expr {![opens_with $cakey wrong-passphrase]}] "...and not with any other"
+result [opens_with $bobkey $user]        "bob's key opens with the passphrase typed at issue"
+result [expr {![opens_with $bobkey $ca]}] "...and not with the CA's"
+
+file delete -force $work
+puts "\n$passed passed, $failed failed"
+exit [expr {$failed > 0}]

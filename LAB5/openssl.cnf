@@ -1,0 +1,64 @@
+# OpenSSL configuration of the laboratory PKI.
+#
+# "pki.sh init" copies this file into the PKI directory, so that every PKI
+# keeps the policy it was created with.  All the paths below are relative to
+# that directory: pki.sh always runs "openssl ca" from inside it.
+
+[ ca ]
+default_ca              = CA_default
+
+[ CA_default ]
+dir                     = ./ca
+database                = $dir/index.txt
+new_certs_dir           = $dir/newcerts
+serial                  = $dir/serial
+crlnumber               = $dir/crlnumber
+certificate             = $dir/ca.crt
+private_key             = $dir/private/ca.key
+crl                     = $dir/crl/ca.crl
+
+default_md              = sha256
+default_days            = 365
+default_crl_days        = 30
+policy                  = policy_users
+unique_subject          = yes       # one valid certificate per user at a time
+copy_extensions         = none      # extensions come from v3_user, not the CSR
+email_in_dn             = no
+preserve                = no
+name_opt                = ca_default
+cert_opt                = ca_default
+crl_extensions          = crl_ext
+
+# What a certificate request must look like for the CA to sign it.
+[ policy_users ]
+countryName             = match
+organizationName        = match
+organizationalUnitName  = optional
+commonName              = supplied
+
+[ req ]
+default_md              = sha256
+distinguished_name      = req_dn
+string_mask             = utf8only
+prompt                  = no
+
+[ req_dn ]
+# Never used: pki.sh always passes the subject with -subj.
+CN                      = unused
+
+# The root CA: it may sign certificates and CRLs, and nothing else.
+[ v3_ca ]
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid:always,issuer
+basicConstraints        = critical, CA:true, pathlen:0
+keyUsage                = critical, keyCertSign, cRLSign
+
+# A user: may sign documents, may not act as a CA.
+[ v3_user ]
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid,issuer
+basicConstraints        = critical, CA:false
+keyUsage                = critical, digitalSignature, nonRepudiation
+
+[ crl_ext ]
+authorityKeyIdentifier  = keyid:always
