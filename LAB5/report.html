@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laboratory Work No. 5 — PKI and Digital Signatures</title>
+<style>
+@page { size: A4; margin: 20mm 18mm 18mm 20mm; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  font-family: "Charter", "Georgia", "Times New Roman", serif;
+  font-size: 10.5pt; line-height: 1.52; color: #111; margin: 0;
+  hyphens: none;
+}
+p { margin: 0 0 8px 0; text-align: justify; }
+
+/* ---------- title page ---------- */
+.title-page { text-align: center; padding-top: 48mm; page-break-after: always; }
+.title-page .kicker { font-size: 11pt; letter-spacing: .14em; text-transform: uppercase; color: #555; }
+.title-page h1 { font-size: 23pt; line-height: 1.25; margin: 10mm 0 2mm; font-weight: 600; }
+.title-page .topic { font-size: 13pt; color: #333; font-style: italic; margin-bottom: 22mm; }
+.title-page .rule { width: 42mm; height: 2px; background: #222; margin: 0 auto 22mm; }
+.title-page .who { font-size: 12.5pt; line-height: 1.95; }
+.title-page .who b { font-weight: 600; }
+.title-page .foot { margin-top: 26mm; font-size: 10.5pt; color: #555; }
+
+/* ---------- headings ---------- */
+h2 {
+  font-size: 14pt; font-weight: 600; margin: 20px 0 9px;
+  padding-bottom: 3px; border-bottom: 1.2px solid #bbb;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 11.5pt; font-weight: 600; margin: 15px 0 6px; color: #1a1a1a;
+  page-break-after: avoid;
+}
+h2:first-of-type { margin-top: 0; }
+
+/* ---------- code ---------- */
+pre {
+  background: #f6f7f9; border: 1px solid #dde1e6; border-radius: 4px;
+  padding: 7px 9px; margin: 9px 0;
+  font-family: "Menlo", "SF Mono", "Consolas", monospace;
+  font-size: 7.6pt; line-height: 1.38;
+  white-space: pre-wrap; word-break: break-word;
+}
+pre.keep { page-break-inside: avoid; }
+code {
+  font-family: "Menlo", "SF Mono", "Consolas", monospace;
+  font-size: 8.9pt; background: #f1f3f5; padding: .5px 3px; border-radius: 3px;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+
+/* ---------- tables ---------- */
+table {
+  width: 100%; border-collapse: collapse; font-size: 9.3pt;
+  margin: 10px 0; page-break-inside: avoid;
+}
+th, td { border: 1px solid #c9ced4; padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: #eef1f4; font-weight: 600; }
+td code, th code { font-size: 8.4pt; }
+
+/* ---------- formulas ---------- */
+.formula {
+  text-align: center; margin: 11px 0; font-size: 12.5pt;
+  font-family: "Georgia", "Cambria Math", serif;
+}
+.formula i { font-style: italic; }
+.formula .op { font-style: normal; }
+
+ul { margin: 6px 0 9px 0; padding-left: 20px; }
+li { margin-bottom: 3px; }
+ol { margin: 6px 0 9px 0; padding-left: 22px; }
+.caption { font-size: 9pt; color: #555; margin: -4px 0 10px; text-align: left; }
+</style>
+</head>
+<body>
+
+<div class="title-page">
+  <div class="kicker">Laboratory Work No.&nbsp;5</div>
+  <h1>Public Key Infrastructure and Digital Signatures</h1>
+  <div class="topic">An internal PKI built on OpenSSL:<br>a root CA, user certificates, revocation, signed files</div>
+  <div class="rule"></div>
+  <div class="who">
+    Discipline: <b>Cryptography</b><br>
+    Author: <b>Mutu Adrian</b><br>
+    Group: <b>FAF-242</b>
+  </div>
+  <div class="foot">26 November 2026</div>
+</div>
+
+<h2>1. Short theory</h2>
+
+<h3>1.1 The problem a PKI solves</h3>
+
+<p>Public-key cryptography removes the need to share a secret in advance: anyone may encrypt to, or verify the signature of, a person whose <i>public</i> key they hold. It does not remove the need for trust, it only moves it. A verifier who receives "Alice's public key" has no way of telling from the key itself that it is Alice's — an attacker who substitutes their own key, and signs with the matching private key, produces signatures that check out perfectly. The mathematics proves that a signature was made with a particular key; it says nothing about <i>whose</i> key that is.</p>
+
+<p>A <b>Public Key Infrastructure</b> closes that gap with a third party both sides trust, the <b>certification authority</b> (CA). The CA checks an identity once and then states it in a signed document, the <b>certificate</b>: "this public key belongs to Alice". A verifier who trusts the CA's key can check that statement, and through it, trust Alice's key without ever having met her. The PKI is the whole of it: the CA and its keys, the policy it follows, the certificates it issues, and the means of withdrawing them.</p>
+
+<h3>1.2 X.509 certificates</h3>
+
+<p>A certificate in the X.509 v3 format, the one OpenSSL produces, holds the <b>subject</b> (whose key it is), the <b>issuer</b> (who vouches for it), a <b>serial number</b> unique within the issuer, a <b>validity period</b> (<code>notBefore</code> / <code>notAfter</code>), the subject's <b>public key</b>, and a set of <b>extensions</b> that limit what the key may do. Two matter most here:</p>
+
+<ul>
+<li><b>basicConstraints</b> — <code>CA:TRUE</code> allows the key to sign other certificates; <code>CA:FALSE</code> forbids it. Without this, any user could issue certificates in anyone's name.</li>
+<li><b>keyUsage</b> — what the key is for: <code>keyCertSign</code> and <code>cRLSign</code> for the CA; <code>digitalSignature</code> and <code>nonRepudiation</code> for a user who signs documents.</li>
+</ul>
+
+<p>All of this is signed by the issuer. Changing a single bit of a certificate — the name, the dates, the key — breaks the issuer's signature.</p>
+
+<h3>1.3 The root of trust</h3>
+
+<p>The CA's own certificate is <b>self-signed</b>: subject and issuer are the same, and it is signed with its own private key. That signature proves only that whoever made the certificate holds the matching private key — not who that is. Trust in a root is therefore never established cryptographically. The root certificate is distributed through a channel that is trusted for other reasons — installed with the operating system, handed over in person — and its fingerprint is compared. This is why the CA's private key is the single most valuable secret in a PKI: whoever holds it can issue a valid certificate in any name.</p>
+
+<h3>1.4 Revocation</h3>
+
+<p>A certificate states a fact for a whole year, and facts change: a private key is stolen, an employee leaves, a name changes. The CA withdraws a certificate before it expires by <b>revoking</b> it, and publishes the revocation in a <b>Certificate Revocation List</b> (CRL) — a list of serial numbers, each with a date and a reason, signed by the CA. A CRL has a <code>Last Update</code> and a <code>Next Update</code>; a verifier must use a CRL that is still current, or it may miss a revocation. (OCSP, the alternative, answers "is this one serial revoked?" online instead of shipping the whole list.)</p>
+
+<p>Strictly, a private key cannot be revoked: it is a number, and whoever holds it can still compute with it. What is revoked is the CA's <i>statement</i> that the key belongs to its owner. Once that statement is withdrawn, signatures made with the key no longer verify, which is what "revoking the user's key" means in practice.</p>
+
+<h3>1.5 Digital signatures with RSA</h3>
+
+<p>A signature binds a document to a key. With RSA, the signer first hashes the document, then applies the <i>private</i>-key operation to the encoded hash:</p>
+
+<div class="formula"><i>s</i> = <span class="op">EM</span>(<span class="op">SHA-256</span>(<i>m</i>))<sup><i>d</i></sup> <span class="op">mod</span> <i>n</i></div>
+
+<p>where <code>EM</code> is the PKCS#1 v1.5 encoding — the hash wrapped in a <code>DigestInfo</code> structure naming the hash algorithm, padded to the size of the modulus. The verifier applies the <i>public</i>-key operation, <code>s<sup>e</sup> mod n</code>, which undoes the signing and gives back the encoded hash; it then hashes the document itself and compares. If the two digests match, the document is unchanged and the signature was made with the private key that matches this public key.</p>
+
+<p>Signing the hash rather than the document keeps the signature the size of the modulus — 256 bytes for a 2048-bit key — whatever the length of the file. A signature gives <b>integrity</b> (any change to the document is detected), <b>authenticity</b> (only the holder of the private key could have made it) and <b>non-repudiation</b> (the signer cannot later deny it, as long as the private key was theirs alone).</p>
+
+<p>The title of the work names the Digital Signature Algorithm, but its requirements prescribe RSA, and RSA is what is used throughout. DSA proper, the algorithm of FIPS 186, is a different construction based on discrete logarithms: its signature is a pair <code>(r, s)</code> from which nothing can be recovered, and it needs a fresh secret random number for every signature — reusing one reveals the private key. FIPS 186-5 (2023) no longer approves DSA for creating new signatures.</p>
+
+<h2>2. Requirements and how they are met</h2>
+
+<table>
+<tr><th>Requirement</th><th>Implementation</th><th>Checked by</th></tr>
+<tr><td>internal PKI with OpenSSL</td><td>one Bash script, <code>pki.sh</code>, driving the <code>openssl</code> tool</td><td>—</td></tr>
+<tr><td>root private key, CA initialised</td><td><code>pki.sh init</code>: key, CA database, serial and CRL counters</td><td>16 checks</td></tr>
+<tr><td>RSA for every private key</td><td><code>openssl genpkey -algorithm RSA</code></td><td>key sizes read back with <code>openssl pkey</code></td></tr>
+<tr><td>CA key of 4096 bits</td><td><code>rsa_keygen_bits:4096</code></td><td>key and certificate both report 4096</td></tr>
+<tr><td>self-signed CA certificate, 3650 days</td><td><code>openssl req -x509 -days 3650</code></td><td>still valid at day 3649, expired at day 3651</td></tr>
+<tr><td>issue a key to a user</td><td><code>pki.sh issue</code>: key, request, CA signature</td><td>certificate verified against CA and CRL</td></tr>
+<tr><td>user keys of at least 2048 bits</td><td>2048 by default; <code>PKI_USER_BITS</code> can only raise it</td><td>2048 and 3072 accepted, 1024 refused</td></tr>
+<tr><td>user certificates valid 365 days</td><td><code>openssl ca -days 365</code></td><td>valid at day 364, expired at day 366</td></tr>
+<tr><td>revoke a user's key</td><td><code>pki.sh revoke</code>: CA database, new signed CRL</td><td>serial and reason on the CRL; old signatures rejected</td></tr>
+<tr><td>sign a file</td><td><code>pki.sh sign</code>: <code>openssl dgst -sha256 -sign</code></td><td>256-byte signature written</td></tr>
+<tr><td>verify the signature</td><td><code>pki.sh verify</code>: certificate, CRL, key usage, signature</td><td>valid, forged, impostor, revoked, re-issued</td></tr>
+</table>
+
+<h2>3. Implementation</h2>
+
+<p>The lab allows any language, including shell scripts. A Bash script was chosen because the subject of the work is the OpenSSL tool itself: every operation of the PKI is one or two <code>openssl</code> commands, and the script prints each command before running it, so the output doubles as documentation of how the PKI works.</p>
+
+<table>
+<tr><th>File</th><th>Contents</th></tr>
+<tr><td><code>pki.sh</code></td><td>the PKI: <code>init</code>, <code>issue</code>, <code>revoke</code>, <code>sign</code>, <code>verify</code>, <code>list</code>, <code>show</code></td></tr>
+<tr><td><code>openssl.cnf</code></td><td>the CA's policy and the two certificate profiles, <code>v3_ca</code> and <code>v3_user</code></td></tr>
+<tr><td><code>tests/test_pki.sh</code></td><td>75 checks over the whole life of a PKI</td></tr>
+<tr><td><code>tests/test_interactive.exp</code></td><td>8 checks with passphrases typed at OpenSSL's prompts</td></tr>
+</table>
+
+<h3>The layout of a PKI</h3>
+
+<pre class="keep">pki/
+├── openssl.cnf              the policy this PKI was created with
+├── ca/
+│   ├── private/ca.key       CA key: RSA-4096, AES-256 encrypted   (mode 600, in a 700 directory)
+│   ├── ca.crt               self-signed CA certificate, 3650 days
+│   ├── index.txt            the CA database: one line per certificate, V(alid) / R(evoked)
+│   ├── serial, crlnumber    counters for the next certificate and CRL
+│   ├── newcerts/            a copy of every certificate ever issued, by serial number
+│   └── crl/ca.crl           the current revocation list, signed by the CA
+└── users/
+    └── alice/
+        ├── alice.key        RSA-2048, AES-256 encrypted           (mode 600)
+        ├── alice.csr        the certificate signing request
+        ├── alice.crt        the certificate, 365 days
+        └── revoked-1000/    key and certificate of a revoked serial, archived</pre>
+
+<h3>The OpenSSL commands behind each operation</h3>
+
+<table>
+<tr><th>Operation</th><th>OpenSSL</th></tr>
+<tr><td><code>init</code></td><td><code>genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc</code><br><code>req -new -x509 -days 3650 -extensions v3_ca</code><br><code>ca -gencrl</code></td></tr>
+<tr><td><code>issue</code></td><td><code>genpkey … rsa_keygen_bits:2048 -aes-256-cbc</code><br><code>req -new</code> (the request, signed by the user's own key)<br><code>ca -extensions v3_user -days 365</code><br><code>verify -crl_check</code></td></tr>
+<tr><td><code>revoke</code></td><td><code>ca -revoke … -crl_reason</code><br><code>ca -gencrl</code></td></tr>
+<tr><td><code>sign</code></td><td><code>dgst -sha256 -sign</code></td></tr>
+<tr><td><code>verify</code></td><td><code>verify -CAfile ca.crt -crl_check -CRLfile ca.crl</code><br><code>x509 -pubkey</code>, <code>pkeyutl -verifyrecover</code><br><code>dgst -sha256 -verify</code></td></tr>
+</table>
+
+<h3>The certificate profiles</h3>
+
+<p>The difference between a CA and a user lies entirely in two sections of <code>openssl.cnf</code>:</p>
+
+<pre class="keep">[ v3_ca ]
+basicConstraints        = critical, CA:true, pathlen:0
+keyUsage                = critical, keyCertSign, cRLSign
+
+[ v3_user ]
+basicConstraints        = critical, CA:false
+keyUsage                = critical, digitalSignature, nonRepudiation</pre>
+
+<p><code>pathlen:0</code> lets the root sign end-user certificates but no intermediate CAs. Both extensions are marked <code>critical</code>: software that does not understand them must reject the certificate rather than ignore them. The CA's policy also requires every request to come from the same country and organisation as the CA, takes extensions only from <code>v3_user</code> — never from the request, so a user cannot ask for <code>CA:TRUE</code> — and sets <code>unique_subject = yes</code>, so that a user holds at most one valid certificate at a time.</p>
+
+<h3>Issuing goes through a request</h3>
+
+<p><code>issue</code> does not have the CA sign the user's key directly. The user's key first signs a <b>certificate signing request</b> (CSR) containing the public key and the name; the CA checks that signature — proof that the requester holds the private key — before signing the certificate. In this lab the script plays both parts, but the separation is the real protocol: in practice the user generates the key on their own machine and the private key never reaches the CA.</p>
+
+<h3>Passphrases</h3>
+
+<p>Every private key is encrypted with AES-256. By default OpenSSL asks for each passphrase on the terminal. To run without prompts, the passphrases go into the environment variables <code>PKI_CA_PASS</code> and <code>PKI_USER_PASS</code>, and the script passes them to OpenSSL <i>by name</i> — <code>-passin env:PKI_CA_PASS</code> — so that they never appear on a command line, where any user of the machine could read them with <code>ps</code>.</p>
+
+<h3>Verification trusts nothing it was handed</h3>
+
+<p><code>sign</code> writes the signature and a copy of the signer's certificate next to the file, as a signed document would travel in practice. <code>verify</code> treats that certificate as a claim, not a fact, and accepts the file only if all five checks hold:</p>
+
+<ol>
+<li>read the certificate — who <i>claims</i> to have signed;</li>
+<li>check it against the CA and the current CRL: signed by the CA, in date, not revoked;</li>
+<li>check that its key usage allows signing;</li>
+<li>recover the digest sealed inside the signature with the public key, and compare it with the digest of the file as it is now;</li>
+<li>run OpenSSL's own <code>dgst -verify</code>.</li>
+</ol>
+
+<p>Step 4 is not needed for the verdict — step 5 decides the same question — but it makes visible what an RSA signature is: the public-key operation literally gives back the SHA-256 of the signed file.</p>
+
+<h3>An OpenSSL pitfall found while testing</h3>
+
+<p>During development the script failed in some runs and not in others, with OpenSSL reporting <code>unable to get passphrase</code> even though <code>-passin</code> supplied it. The cause turned out to be stdin. OpenSSL 3 opens a console session even when the passphrase is given on the command line; with no <code>/dev/tty</code> it falls back to stdin and calls <code>tcgetattr</code> on it. When stdin is a <i>socket</i> — as it is under <code>ssh</code> without a terminal, CI runners and process supervisors — that call fails with <code>EOPNOTSUPP</code>, which OpenSSL does not recognise as "not a terminal" and treats as fatal: no encrypted key can be read at all. With stdin redirected from <code>/dev/null</code>, a pipe, or closed, the same command works. The script therefore runs every OpenSSL command with stdin from <code>/dev/null</code>; none of them reads stdin, and interactive prompts are unaffected because OpenSSL asks on <code>/dev/tty</code>. A regression test runs issuing and signing with a socket as stdin; with the redirection removed, both checks fail.</p>
+
+<h2>4. Results</h2>
+
+<p>The runs below were produced by <code>pki.sh</code> in an empty directory, with the passphrases in environment variables, and are reproduced as they appear on screen.</p>
+
+<h3>Creating the CA</h3>
+
+<pre class="keep">$ ./pki.sh init
+==&gt; 1/3  CA private key: RSA 4096 bits, encrypted with aes-256-cbc
+    $ openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc -pass env:PKI_CA_PASS -out ca/private/ca.key
+
+==&gt; 2/3  self-signed CA certificate, valid 3650 days
+    $ openssl req -config openssl.cnf -new -x509 -key ca/private/ca.key -passin env:PKI_CA_PASS -sha256 -days 3650 -extensions v3_ca -subj "/C=MD/O=FAF-242 Cryptography Lab/OU=Certification Authority/CN=FAF-242 Lab Root CA" -out ca/ca.crt
+
+==&gt; 3/3  certificate revocation list (empty for now), valid 30 days
+    $ openssl ca -config openssl.cnf -gencrl -crldays 30 -out ca/crl/ca.crl -passin env:PKI_CA_PASS
+Using configuration from openssl.cnf
+
+==&gt; CA ready in ./pki
+    subject=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    issuer=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    serial=0A6802701AFFACA128B24C9C2CFB6688FAB4779B
+    notBefore=Nov 26 15:45:15 2026 GMT
+    notAfter=Nov 23 15:45:15 2036 GMT
+    validity: 3650 days
+    key: RSA 4096 bits
+    X509v3 Basic Constraints: critical
+        CA:TRUE, pathlen:0
+    X509v3 Key Usage: critical
+        Certificate Sign, CRL Sign
+    sha256 Fingerprint=D7:4F:42:33:2E:4C:78:18:2B:95:AB:83:43:C8:A1:F8:27:87:88:7A:83:EB:2E:A9:C3:B5:BC:3A:68:82:37:B8</pre>
+
+<p>The certificate is valid for exactly 3650 days, carries a 4096-bit key, and may sign certificates and CRLs but nothing else. The SHA-256 fingerprint is what a user would compare when installing <code>ca.crt</code>, to make sure they received the real root.</p>
+
+<h3>Issuing a certificate to alice</h3>
+
+<pre>$ ./pki.sh issue alice
+==&gt; 1/4  alice's private key: RSA 2048 bits, encrypted with aes-256-cbc
+    $ openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -aes-256-cbc -pass env:PKI_USER_PASS -out users/alice/alice.key
+
+==&gt; 2/4  certificate signing request: the public key and the name, signed by alice
+    $ openssl req -config openssl.cnf -new -key users/alice/alice.key -passin env:PKI_USER_PASS -sha256 -subj "/C=MD/O=FAF-242 Cryptography Lab/OU=Users/CN=alice" -out users/alice/alice.csr
+
+==&gt; 3/4  the CA signs the request: certificate valid 365 days
+    $ openssl ca -config openssl.cnf -batch -notext -extensions v3_user -days 365 -passin env:PKI_CA_PASS -in users/alice/alice.csr -out users/alice/alice.crt
+Using configuration from openssl.cnf
+Check that the request matches the signature
+Signature ok
+Certificate Details:
+        Serial Number: 4096 (0x1000)
+        Validity
+            Not Before: Nov 26 15:45:15 2026 GMT
+            Not After : Nov 26 15:45:15 2027 GMT
+        Subject:
+            countryName               = MD
+            organizationName          = FAF-242 Cryptography Lab
+            organizationalUnitName    = Users
+            commonName                = alice
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                39:68:A3:8A:18:66:2E:28:E7:4B:3E:C9:F7:75:78:CF:65:03:4C:B8
+            X509v3 Authority Key Identifier: 
+                D6:4F:2C:81:32:1B:C3:FA:F9:1A:C1:8E:03:91:A6:74:E4:5B:57:49
+            X509v3 Basic Constraints: critical
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature, Non Repudiation
+Certificate is to be certified until Nov 26 15:45:15 2027 GMT (365 days)
+
+Write out database with 1 new entries
+Database updated
+
+==&gt; 4/4  check the new certificate against the CA and the CRL
+    $ openssl verify -CAfile ca/ca.crt -crl_check -CRLfile ca/crl/ca.crl users/alice/alice.crt
+    users/alice/alice.crt: OK
+
+==&gt; issued to alice
+    subject=C=MD, O=FAF-242 Cryptography Lab, OU=Users, CN=alice
+    issuer=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    serial=1000
+    notBefore=Nov 26 15:45:15 2026 GMT
+    notAfter=Nov 26 15:45:15 2027 GMT
+    validity: 365 days
+    key: RSA 2048 bits
+    X509v3 Basic Constraints: critical
+        CA:FALSE
+    X509v3 Key Usage: critical
+        Digital Signature, Non Repudiation
+    sha256 Fingerprint=0B:C4:CE:0F:A0:DE:86:29:78:DD:B0:27:4D:8C:39:51:23:4A:18:60:41:FC:78:A5:CF:DB:BE:5C:09:C2:43:87</pre>
+
+<p>Serial numbers are hexadecimal: the <code>1000</code> of <code>serial=1000</code> is the <code>4096 (0x1000)</code> that <code>openssl ca</code> reports. The final <code>verify</code> confirms the new certificate chains to the CA and is not on the CRL. Bob is issued a certificate the same way, with serial <code>1001</code>.</p>
+
+<h3>Signing a file</h3>
+
+<pre class="keep">$ ./pki.sh sign alice contract.txt
+==&gt; 1/3  sha256 digest of the file
+    $ openssl dgst -sha256 contract.txt
+    SHA2-256(contract.txt)= a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+
+==&gt; 2/3  sign the digest with alice's private key (RSA, PKCS#1 v1.5)
+    $ openssl dgst -sha256 -sign users/alice/alice.key -passin env:PKI_USER_PASS -out contract.txt.sig contract.txt
+    256 bytes written to contract.txt.sig
+
+==&gt; 3/3  attach alice's certificate, so a verifier knows whose key to use
+    contract.txt.signer.pem  (serial 1000)</pre>
+
+<h3>Verifying it</h3>
+
+<pre class="keep">$ ./pki.sh verify contract.txt
+==&gt; 1/5  who signed: the certificate that came with the signature
+    subject=C=MD, O=FAF-242 Cryptography Lab, OU=Users, CN=alice
+    issuer=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    serial=1000
+    notBefore=Nov 26 15:45:15 2026 GMT
+    notAfter=Nov 26 15:45:15 2027 GMT
+
+==&gt; 2/5  is the certificate trustworthy? (signed by the CA, in date, not on the CRL)
+    $ openssl verify -CAfile ca/ca.crt -crl_check -CRLfile ca/crl/ca.crl contract.txt.signer.pem
+    contract.txt.signer.pem: OK
+
+==&gt; 3/5  may this key sign documents? (key usage of the certificate)
+    X509v3 Key Usage: critical
+        Digital Signature, Non Repudiation
+    -&gt; yes
+
+==&gt; 4/5  what the signature contains: the RSA public-key operation undoes the signing
+    sha256 of the file now:       a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+    digest found in the signature: a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+    -&gt; they match
+
+==&gt; 5/5  OpenSSL's own signature check, with the public key from the certificate
+    $ openssl dgst -sha256 -verify "&lt;public key of contract.txt.signer.pem&gt;" -signature contract.txt.sig contract.txt
+    Verified OK
+
+RESULT: VALID - contract.txt was signed by alice, and the file is unchanged</pre>
+
+<p>Step 4 shows what an RSA signature is: the public-key operation applied to the 256 bytes of <code>contract.txt.sig</code> gives back exactly the SHA-256 of <code>contract.txt</code>.</p>
+
+<h3>A forged file</h3>
+
+<p>The contract is altered — <code>100</code> becomes <code>900</code> — and presented with the original signature and certificate:</p>
+
+<pre class="keep">$ ./pki.sh verify forged.txt
+==&gt; 1/5  who signed: the certificate that came with the signature
+    subject=C=MD, O=FAF-242 Cryptography Lab, OU=Users, CN=alice
+    issuer=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    serial=1000
+    notBefore=Nov 26 15:45:15 2026 GMT
+    notAfter=Nov 26 15:45:15 2027 GMT
+
+==&gt; 2/5  is the certificate trustworthy? (signed by the CA, in date, not on the CRL)
+    $ openssl verify -CAfile ca/ca.crt -crl_check -CRLfile ca/crl/ca.crl forged.txt.signer.pem
+    forged.txt.signer.pem: OK
+
+==&gt; 3/5  may this key sign documents? (key usage of the certificate)
+    X509v3 Key Usage: critical
+        Digital Signature, Non Repudiation
+    -&gt; yes
+
+==&gt; 4/5  what the signature contains: the RSA public-key operation undoes the signing
+    sha256 of the file now:       04761e222d28dca8498e90a00472a852cd4146cf7b1cea2f78bdd11780c914e2
+    digest found in the signature: a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+    -&gt; they DIFFER
+
+==&gt; 5/5  OpenSSL's own signature check, with the public key from the certificate
+    $ openssl dgst -sha256 -verify "&lt;public key of forged.txt.signer.pem&gt;" -signature forged.txt.sig forged.txt
+    Verification failure
+
+RESULT: INVALID - the signature does not match this file and key</pre>
+
+<p>The certificate is still perfectly good — it is alice's, and the CA vouches for it. What fails is the content: the signature still contains the digest of the contract alice signed, and one changed character has produced a completely different digest.</p>
+
+<h3>Revoking alice's certificate</h3>
+
+<pre class="keep">$ ./pki.sh revoke alice keyCompromise
+==&gt; 1/3  mark certificate 1000 (alice) as revoked: keyCompromise
+    $ openssl ca -config openssl.cnf -revoke users/alice/alice.crt -crl_reason keyCompromise -passin env:PKI_CA_PASS
+Using configuration from openssl.cnf
+Revoking Certificate 1000.
+Database updated
+
+==&gt; 2/3  publish a new CRL, signed by the CA
+    $ openssl ca -config openssl.cnf -gencrl -crldays 30 -out ca/crl/ca.crl -passin env:PKI_CA_PASS
+Using configuration from openssl.cnf
+
+==&gt; 3/3  archive alice's key and certificate
+    moved to users/alice/revoked-1000/
+
+==&gt; certificate 1000 of alice is revoked
+    Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+        Last Update: Nov 26 15:45:16 2026 GMT
+        Next Update: Dec 26 15:45:16 2026 GMT
+        CRL extensions:
+            X509v3 Authority Key Identifier: 
+                D6:4F:2C:81:32:1B:C3:FA:F9:1A:C1:8E:03:91:A6:74:E4:5B:57:49
+            X509v3 CRL Number: 
+                4097
+    Revoked Certificates:
+        Serial Number: 1000
+            Revocation Date: Nov 26 15:45:16 2026 GMT
+            CRL entry extensions:
+                X509v3 CRL Reason Code: 
+                    Key Compromise
+        Signature Algorithm: sha256WithRSAEncryption</pre>
+
+<h3>The same contract, after the revocation</h3>
+
+<pre class="keep">$ ./pki.sh verify contract.txt
+==&gt; 1/5  who signed: the certificate that came with the signature
+    subject=C=MD, O=FAF-242 Cryptography Lab, OU=Users, CN=alice
+    issuer=C=MD, O=FAF-242 Cryptography Lab, OU=Certification Authority, CN=FAF-242 Lab Root CA
+    serial=1000
+    notBefore=Nov 26 15:45:15 2026 GMT
+    notAfter=Nov 26 15:45:15 2027 GMT
+
+==&gt; 2/5  is the certificate trustworthy? (signed by the CA, in date, not on the CRL)
+    $ openssl verify -CAfile ca/ca.crt -crl_check -CRLfile ca/crl/ca.crl contract.txt.signer.pem
+    C=MD, O=FAF-242 Cryptography Lab, OU=Users, CN=alice
+    error 23 at 0 depth lookup: certificate revoked
+    error contract.txt.signer.pem: verification failed
+    -&gt; certificate REJECTED
+
+==&gt; 3/5  may this key sign documents? (key usage of the certificate)
+    X509v3 Key Usage: critical
+        Digital Signature, Non Repudiation
+    -&gt; yes
+
+==&gt; 4/5  what the signature contains: the RSA public-key operation undoes the signing
+    sha256 of the file now:       a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+    digest found in the signature: a39a2d790735d05458e3e17a798b1414dd00483d13d852c7741f2a037559c5c7
+    -&gt; they match
+
+==&gt; 5/5  OpenSSL's own signature check, with the public key from the certificate
+    $ openssl dgst -sha256 -verify "&lt;public key of contract.txt.signer.pem&gt;" -signature contract.txt.sig contract.txt
+    Verified OK
+
+RESULT: INVALID - the certificate of alice is not trusted</pre>
+
+<p>This is the result worth looking at closely. Steps 4 and 5 still pass — the signature is <i>mathematically</i> exactly as correct as before, since nothing about the file, the signature or the key has changed. What changed is the CA's statement: step 2 now finds serial 1000 on the CRL, so the key is no longer alice's in any sense a verifier can rely on, and the signature is rejected with it. Alice can no longer sign either:</p>
+
+<pre class="keep">$ ./pki.sh sign alice contract.txt
+error: alice has no valid certificate, so cannot sign</pre>
+
+<h3>The CA database</h3>
+
+<pre class="keep">$ ./pki.sh list
+    SERIAL  STATUS    EXPIRES     REVOKED                       USER
+    1000    REVOKED   2027-11-26  2026-11-26 keyCompromise      alice
+    1001    valid     2027-11-26                                bob</pre>
+
+<h2>5. Verification</h2>
+
+<p>The script is checked by two suites. <code>tests/test_pki.sh</code> builds a throw-away PKI and takes it through its whole life. Every requirement is checked against what OpenSSL itself reports about the keys and certificates — key sizes read back with <code>openssl pkey</code>, validity periods with <code>openssl x509 -checkend</code>, extensions with <code>-ext</code> — never against the script's own output.</p>
+
+<table>
+<tr><th>Area</th><th>What is checked</th><th>Checks</th></tr>
+<tr><td>the CA</td><td>key encrypted, mode 600, 4096 bits; certificate self-signed, valid 3650 days, <code>CA:TRUE</code>, may sign certificates and CRLs; CRL signed by the CA; <code>init</code> will not overwrite a CA</td><td>16</td></tr>
+<tr><td>issuing</td><td>key encrypted, 2048 bits; certificate chains to the CA, valid 365 days, <code>CA:FALSE</code>, may sign; no second valid certificate per user; 3072 bits accepted, 1024 refused; a wrong CA passphrase issues nothing and leaves nothing behind; bad names and short passphrases refused</td><td>22</td></tr>
+<tr><td>signing</td><td>signature and certificate written; 256 bytes; verifies and names the signer; one changed character breaks it; bob's signature does not pass as alice's</td><td>11</td></tr>
+<tr><td>an impostor</td><td>a self-made certificate in alice's name, with a matching key and a mathematically correct signature, is rejected</td><td>2</td></tr>
+<tr><td>no terminal</td><td>issuing and signing with a socket as stdin, as under <code>ssh</code> or in CI &mdash; the case that broke OpenSSL (section 3)</td><td>2</td></tr>
+<tr><td>revocation</td><td>serial and reason on the new CRL, which is signed by the CA; files archived; old signatures rejected <i>because</i> of the revocation; alice cannot sign; bob unaffected; bad revocations refused</td><td>12</td></tr>
+<tr><td>re-issue</td><td>new certificate with a new serial, not on the CRL; new signatures verify</td><td>5</td></tr>
+<tr><td>inspection</td><td><code>list</code> shows the revoked and the valid certificate; <code>show</code> works</td><td>5</td></tr>
+</table>
+
+<pre class="keep">$ bash tests/test_pki.sh
+...
+75 passed, 0 failed</pre>
+
+<p>The impostor test deserves a word. An attacker generates a key and a certificate of their own with exactly alice's name in it, signs a contract and attaches that certificate. Everything is internally consistent and the signature verifies against the attached key — the test asserts that it does. It is rejected for one reason only: the CA never signed that certificate. That is the attack a PKI exists to stop, and the one that verifying a signature against a bare public key would not catch.</p>
+
+<p><code>test_pki.sh</code> hands every passphrase over in environment variables. <code>tests/test_interactive.exp</code> covers the other way of using the script: it runs <code>pki.sh</code> with no variables set, inside a pseudo-terminal, answers OpenSSL's prompts as a person would, and then checks that each key opens with the passphrase that was typed and with no other.</p>
+
+<pre class="keep">$ expect tests/test_interactive.exp
+
+Interactive use: OpenSSL asks for every passphrase
+  ok    pki.sh init: 4 passphrase prompt(s) answered, exit 0
+  ok    pki.sh issue bob: 4 passphrase prompt(s) answered, exit 0
+  ok    pki.sh sign bob document.txt: 1 passphrase prompt(s) answered, exit 0
+  ok    pki.sh verify document.txt: 0 passphrase prompt(s) answered, exit 0
+  ok    the CA key opens with the passphrase typed at init
+  ok    ...and not with any other
+  ok    bob's key opens with the passphrase typed at issue
+  ok    ...and not with the CA's
+
+8 passed, 0 failed</pre>
+
+<p>Verification asks for no passphrase at all, as it should: it uses only public material — the CA certificate, the CRL and the signer's certificate.</p>
+
+<h2>6. Conclusions</h2>
+
+<p>The most useful thing this laboratory work showed is the difference between a signature being <i>correct</i> and a signature being <i>trustworthy</i>. Two of the runs make it concrete. The impostor's signature is mathematically flawless; it is worthless because no one trusted vouches for the key. Alice's signature after revocation is equally flawless and was made with her real key; it is rejected because the CA has withdrawn its statement that the key is hers. In both cases <code>openssl dgst -verify</code> says <code>Verified OK</code>. Cryptography answers "was this made with that key?"; the PKI answers "whose key is that, and is it still theirs?", and a signature is only as good as the answer to the second question.</p>
+
+<p>Building the PKI also made clear where its security actually rests. The algorithms are the easy part — RSA-4096 and SHA-256 are far beyond any practical attack. What matters is the CA's private key, since whoever holds it can issue a certificate in any name; the distribution of the root certificate, since a self-signature proves nothing about who made it; and the freshness of the CRL, since a verifier with an old list cannot see a recent revocation. None of these is solved by mathematics, and a PKI is as much a set of procedures as it is a set of keys.</p>
+
+<p>The revocation run exposes a real limitation too. Revoking alice's certificate invalidated every signature she ever made, including the ones from before the compromise, because a verifier has no way to tell when a signature was made. Production systems solve this with trusted timestamps (RFC 3161): a third party countersigns the moment of signing, so a signature can be shown to predate a later revocation.</p>
+
+<p>On the implementation side, the lesson was that the OpenSSL command line is a complete CA as it stands — <code>openssl ca</code> keeps the database, assigns serials, enforces the policy and produces the CRL — and the work lies in configuring it correctly: the right extensions in the right profile, marked critical, and never copied from the request. The one real surprise was the stdin failure described in section 3. It could not be reproduced reliably until the type of stdin was checked, and it would have reached anyone running the script over <code>ssh</code> or from a CI job. The test suite now runs issuing and signing with a socket as stdin, so the failure cannot quietly return.</p>
+
+<h2>7. Source code</h2>
+
+<p>The full source code is in the repository <a href="https://github.com/alo42/CS">github.com/alo42/CS</a>.</p>
+
+<pre class="keep">git clone git@github.com:alo42/CS.git
+cd CS/LAB5
+./pki.sh init</pre>
+
+<p>To run the checks:</p>
+
+<pre class="keep">bash tests/test_pki.sh
+expect tests/test_interactive.exp</pre>
+
+<p>The script needs OpenSSL 3 and Bash 3.2 or later. The PKI it creates holds private keys and is excluded from the repository by <code>.gitignore</code>.</p>
+
+</body>
+</html>
