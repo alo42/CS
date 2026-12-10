@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Laboratory Work No. 6 — Hash Functions and Digital Signatures</title>
+<style>
+@page { size: A4; margin: 20mm 18mm 18mm 20mm; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  font-family: "Charter", "Georgia", "Times New Roman", serif;
+  font-size: 10.5pt; line-height: 1.52; color: #111; margin: 0;
+  hyphens: none;
+}
+p { margin: 0 0 8px 0; text-align: justify; }
+
+/* ---------- title page ---------- */
+.title-page { text-align: center; padding-top: 48mm; page-break-after: always; }
+.title-page .kicker { font-size: 11pt; letter-spacing: .14em; text-transform: uppercase; color: #555; }
+.title-page h1 { font-size: 23pt; line-height: 1.25; margin: 10mm 0 2mm; font-weight: 600; }
+.title-page .topic { font-size: 13pt; color: #333; font-style: italic; margin-bottom: 22mm; }
+.title-page .rule { width: 42mm; height: 2px; background: #222; margin: 0 auto 22mm; }
+.title-page .who { font-size: 12.5pt; line-height: 1.95; }
+.title-page .who b { font-weight: 600; }
+.title-page .foot { margin-top: 26mm; font-size: 10.5pt; color: #555; }
+
+/* ---------- headings ---------- */
+h2 {
+  font-size: 14pt; font-weight: 600; margin: 20px 0 9px;
+  padding-bottom: 3px; border-bottom: 1.2px solid #bbb;
+  page-break-after: avoid;
+}
+h3 {
+  font-size: 11.5pt; font-weight: 600; margin: 15px 0 6px; color: #1a1a1a;
+  page-break-after: avoid;
+}
+h2:first-of-type { margin-top: 0; }
+
+/* ---------- code ---------- */
+pre {
+  background: #f6f7f9; border: 1px solid #dde1e6; border-radius: 4px;
+  padding: 7px 9px; margin: 9px 0;
+  font-family: "Menlo", "SF Mono", "Consolas", monospace;
+  font-size: 7.6pt; line-height: 1.38;
+  white-space: pre-wrap; word-break: break-word;
+}
+pre.keep { page-break-inside: avoid; }
+code {
+  font-family: "Menlo", "SF Mono", "Consolas", monospace;
+  font-size: 8.9pt; background: #f1f3f5; padding: .5px 3px; border-radius: 3px;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+
+/* ---------- tables ---------- */
+table {
+  width: 100%; border-collapse: collapse; font-size: 9.3pt;
+  margin: 10px 0; page-break-inside: avoid;
+}
+th, td { border: 1px solid #c9ced4; padding: 4px 6px; vertical-align: top; text-align: left; }
+th { background: #eef1f4; font-weight: 600; }
+td code, th code { font-size: 8.4pt; }
+
+/* ---------- formulas ---------- */
+.formula {
+  text-align: center; margin: 11px 0; font-size: 12.5pt;
+  font-family: "Georgia", "Cambria Math", serif;
+}
+.formula i { font-style: italic; }
+.formula .op { font-style: normal; }
+
+ul { margin: 6px 0 9px 0; padding-left: 20px; }
+li { margin-bottom: 3px; }
+ol { margin: 6px 0 9px 0; padding-left: 22px; }
+.caption { font-size: 9pt; color: #555; margin: -4px 0 10px; text-align: left; }
+
+pre.num { font-size: 7.2pt; word-break: break-all; white-space: pre-wrap; margin: 2px 0 9px; }
+.numhead { font-size: 9.3pt; margin-top: 7px; display: flex; justify-content: space-between; }
+.numhead .size { color: #666; font-size: 8.4pt; }
+.ok { color: #0a6b2a; font-weight: 600; }
+.bad { color: #a11; font-weight: 600; }
+.step { margin-top: 13px; }
+.note { border-left: 3px solid #c9ced4; padding: 2px 0 2px 10px; color: #333; margin: 9px 0; }
+</style>
+</head>
+<body>
+
+<div class="title-page">
+  <div class="kicker">Laboratory Work No.&nbsp;6</div>
+  <h1>Hash Functions and Digital Signatures</h1>
+  <div class="topic">RSA with RIPEMD-160 and ElGamal with RIPEMD-128,<br>applied to the message recovered in laboratory work No.&nbsp;2</div>
+  <div class="rule"></div>
+  <div class="who">
+    Discipline: <b>Cryptography</b><br>
+    Author: <b>Mutu Adrian</b><br>
+    Group: <b>FAF-242</b><br>
+    Variant: <b>k = 16</b>
+  </div>
+  <div class="foot">10 December 2026</div>
+</div>
+
+<h2>1. Short theory</h2>
+
+<h3>Hash functions</h3>
+
+<p>A cryptographic hash function maps a message of any length to a short value of fixed length, the <i>digest</i>. Three properties make it usable in signatures:</p>
+<ul>
+<li><b>pre-image resistance</b> — given a digest, it is infeasible to find a message that has it;</li>
+<li><b>second pre-image resistance</b> — given a message, it is infeasible to find a different one with the same digest;</li>
+<li><b>collision resistance</b> — it is infeasible to find any two messages with the same digest. For an <i>n</i>-bit digest a generic (birthday) attack needs about 2<sup><i>n</i>/2</sup> evaluations, so the output length caps the security at half its bits.</li>
+</ul>
+<p>A signature is computed on the digest rather than on the message: the digest is short enough to fit in one modular exponentiation whatever the length of the message, and because the digest changes completely when one bit of the message changes, a signature on the digest binds the whole message.</p>
+
+<h3>RIPEMD-160 and RIPEMD-128</h3>
+
+<p>RIPEMD-160 (Dobbertin, Bosselaers and Preneel, 1996) is built like MD4: the message is padded to a multiple of 512 bits, every 512-bit block is split into sixteen 32-bit words, and each block is mixed into the state by a compression function. What sets RIPEMD apart is that the compression function runs <b>two independent lines</b>, left and right, with different constants, word orders and Boolean functions, and combines them at the end — an attacker has to control both lines at once.</p>
+
+<table>
+<tr><th></th><th>RIPEMD-128</th><th>RIPEMD-160</th></tr>
+<tr><td>digest</td><td>128 bits (4 words)</td><td>160 bits (5 words)</td></tr>
+<tr><td>rounds × steps, on each of the two lines</td><td>4 × 16</td><td>5 × 16</td></tr>
+<tr><td>Boolean functions</td><td>f<sub>1</sub>…f<sub>4</sub></td><td>f<sub>1</sub>…f<sub>5</sub></td></tr>
+<tr><td>generic collision bound</td><td>2<sup>64</sup></td><td>2<sup>80</sup></td></tr>
+<tr><td>status</td><td>obsolete: 2<sup>64</sup> is within reach, and semi-free-start collisions of the full function were published in 2013</td><td>no practical attack, but below today's 112-bit minimum; still used in Bitcoin addresses (RIPEMD-160 of SHA-256)</td></tr>
+</table>
+
+<p>Neither is approved for new signatures today (SHA-256, SHA-3 are); in this lab they are what the variant prescribes.</p>
+
+<h3>The RSA signature</h3>
+
+<p>The signer chooses two large primes <i>p</i>, <i>q</i>, and computes</p>
+<div class="formula"><i>n</i> = <i>p</i>·<i>q</i>, &nbsp;&nbsp; φ(<i>n</i>) = (<i>p</i>−1)(<i>q</i>−1), &nbsp;&nbsp; <i>e</i>·<i>d</i> ≡ 1 (mod φ(<i>n</i>)).</div>
+<p>The public key is (<i>n</i>, <i>e</i>), the private key is <i>d</i>. With <i>h</i> the digest of the message:</p>
+<div class="formula">signing: &nbsp;<i>s</i> = <i>h</i><sup><i>d</i></sup> mod <i>n</i> &nbsp;&nbsp;&nbsp;&nbsp; verifying: &nbsp;<i>s</i><sup><i>e</i></sup> mod <i>n</i> = <i>h</i> ?</div>
+<p>It works because <i>s</i><sup><i>e</i></sup> = <i>h</i><sup><i>ed</i></sup> = <i>h</i><sup>1 + <i>t</i>·φ(<i>n</i>)</sup> ≡ <i>h</i> (mod <i>n</i>) by Euler's theorem. Only the holder of <i>d</i> can produce <i>s</i>; anyone with (<i>n</i>, <i>e</i>) can check it. Finding <i>d</i> from (<i>n</i>, <i>e</i>) requires φ(<i>n</i>), that is, factoring <i>n</i> — infeasible for 3072 bits, which corresponds to about 128 bits of security.</p>
+
+<h3>The ElGamal signature</h3>
+
+<p>The public parameters are a large prime <i>p</i> and a generator <i>g</i>. The signer's private key is a random <i>x</i>, 1 &lt; <i>x</i> &lt; <i>p</i>−1, and the public key is <i>y</i> = <i>g</i><sup><i>x</i></sup> mod <i>p</i>. To sign a digest <i>h</i>:</p>
+<ol>
+<li>choose a fresh random <i>k</i>, 1 &lt; <i>k</i> &lt; <i>p</i>−1, with gcd(<i>k</i>, <i>p</i>−1) = 1;</li>
+<li><i>r</i> = <i>g</i><sup><i>k</i></sup> mod <i>p</i>;</li>
+<li><i>s</i> = (<i>h</i> − <i>x</i>·<i>r</i>)·<i>k</i><sup>−1</sup> mod (<i>p</i>−1).</li>
+</ol>
+<p>The signature is the pair (<i>r</i>, <i>s</i>). The verifier accepts it if 0 &lt; <i>r</i> &lt; <i>p</i> and</p>
+<div class="formula"><i>g</i><sup><i>h</i></sup> ≡ <i>y</i><sup><i>r</i></sup> · <i>r</i><sup><i>s</i></sup> (mod <i>p</i>).</div>
+<p>It works because <i>y</i><sup><i>r</i></sup>·<i>r</i><sup><i>s</i></sup> = <i>g</i><sup><i>xr</i></sup>·<i>g</i><sup><i>ks</i></sup> = <i>g</i><sup><i>xr</i> + <i>ks</i></sup>, and <i>ks</i> ≡ <i>h</i> − <i>xr</i> (mod <i>p</i>−1), so the exponent is <i>h</i> modulo <i>p</i>−1, the order of the group. The security rests on the discrete logarithm: recovering <i>x</i> from <i>y</i> is infeasible for a 2048-bit <i>p</i>. The value <i>k</i> must stay secret and must never be reused: from two signatures with the same <i>k</i>, the difference <i>s</i><sub>1</sub> − <i>s</i><sub>2</sub> = (<i>h</i><sub>1</sub> − <i>h</i><sub>2</sub>)·<i>k</i><sup>−1</sup> reveals <i>k</i>, and then <i>x</i>.</p>
+
+<h2>2. Variant and input data</h2>
+
+<p>My number in the group list is <b>k = 16</b>, so</p>
+<div class="formula"><i>i</i> = (<i>k</i> mod 24) + 1 = (16 mod 24) + 1 = <b>17</b>.</div>
+
+<table>
+<tr><th>Task</th><th>Signature</th><th>Hash list, position 17</th><th>Modulus</th></tr>
+<tr><td>2</td><td>RSA</td><td><b>RIPEMD-160</b></td><td><i>n</i> = <i>p</i>·<i>q</i> of at least 3072 bits, generated</td></tr>
+<tr><td>3</td><td>ElGamal</td><td><b>RIPEMD-128</b> (the second list starts with NTLM, so it is shifted by one)</td><td><i>p</i> of 2048 bits and <i>g</i> = 2, given</td></tr>
+</table>
+
+<h3>The message m</h3>
+
+<p>The message is the plaintext recovered in laboratory work No.&nbsp;2 by frequency analysis of variant 16 — a passage on how the telegraph reshaped nineteenth-century cryptology. It is signed exactly as recovered, byte for byte: the file <code>LAB2/plaintext.txt</code>, copied to <code>LAB6/message.txt</code>.</p>
+
+<table>
+<tr><td>size</td><td>3991 bytes, 44 lines, UTF-8 (it contains the em dash “—”, 3 bytes in UTF-8), lines ending in LF</td></tr>
+<tr><td>first line</td><td><code>The first one was waiting in the wings. This was poly -alphabeticsub…</code></td></tr>
+<tr><td>last words</td><td><code>790 to 1793 or during 1797 to1800.</code></td></tr>
+</table>
+
+<p>Since a hash covers every byte, these details matter: the same text with CRLF line endings, or re-typed with a plain hyphen for the dash, would have a different digest and the signature would not verify.</p>
+
+<h3>The digests</h3>
+
+<p>As the assignment asks, each digest is used as a number in decimal: the hexadecimal digest is read as one big-endian integer, <i>h</i> = Σ <i>d</i><sub><i>j</i></sub>·16<sup><i>L</i>−1−<i>j</i></sup> (in Wolfram, <code>FromDigits[hex, 16]</code>).</p>
+
+<table>
+<tr><th>Hash</th><th>Hexadecimal</th><th>Decimal <i>h</i></th></tr>
+<tr><td>RIPEMD-160</td><td><code>ff54ed0b821b884213aef3b2849d12e8ed00d473</code></td><td><code>1457686558684570109442195082634129561706913911923</code></td></tr>
+<tr><td>RIPEMD-128</td><td><code>4a4ed2696dadfd07be6c03bc55bc5aa1</code></td><td><code>98772138501967527137340241565858945697</code></td></tr>
+</table>
+<p>The RIPEMD-128 digest starts with the hex digit 4 = 0100<sub>2</sub>, so as a number it has 127 bits, not 128.</p>
+
+<h2>3. How the work was done</h2>
+
+<p>Every step of both tasks is written in the Wolfram Language, in two scripts ready to be evaluated in Mathematica or in the Wolfram Cloud, using the functions recommended in the assignment — <code>RandomPrime</code>, <code>RandomInteger</code>, <code>PowerMod</code>, <code>GCD</code>, <code>Mod</code>, <code>FromDigits</code>, <code>BitLength</code>, plus <code>Hash</code> for the digest. They are listed in full in section&nbsp;7.</p>
+
+<p>The same steps are implemented in Python, which drew the random values, produced every number in this report and checks it. The random choices (the RSA primes <i>p</i>, <i>q</i> and the ElGamal <i>x</i>, <i>k</i>) are stored in <code>keys.json</code> and written into the Wolfram scripts, so the two give the same results; each script ends by comparing its signature with the one printed here.</p>
+
+<table>
+<tr><th>File</th><th>Contents</th></tr>
+<tr><td><code>wolfram/task2_rsa.wl</code></td><td>task 2 in the Wolfram Language</td></tr>
+<tr><td><code>wolfram/task3_elgamal.wl</code></td><td>task 3 in the Wolfram Language</td></tr>
+<tr><td><code>ripemd.py</code></td><td>RIPEMD-128 and RIPEMD-160, written from the specification</td></tr>
+<tr><td><code>rsa_signature.py</code></td><td>RSA keys, signing, verifying</td></tr>
+<tr><td><code>elgamal_signature.py</code></td><td>ElGamal over the given <i>p</i>, <i>g</i>: keys, signing, verifying</td></tr>
+<tr><td><code>numtheory.py</code></td><td>Miller–Rabin primality test, random primes, modular inverse</td></tr>
+<tr><td><code>main.py</code></td><td>prints both tasks step by step; draws new keys; writes the Wolfram scripts</td></tr>
+<tr><td><code>tests/test_lab6.py</code></td><td>29 checks</td></tr>
+</table>
+
+<div class="note"><b>Why RIPEMD-128 was implemented by hand.</b> Wolfram's <code>Hash</code> offers <code>"RIPEMD160"</code> but no RIPEMD-128, and OpenSSL 3 no longer has it either. <code>ripemd.py</code> implements both functions from the 1996 paper and reproduces all nine official test vectors of each (from the empty string to one million “a”); its RIPEMD-160 of the message also agrees with <code>openssl dgst -ripemd160</code>. The ElGamal script therefore takes the RIPEMD-128 digest as input, in hexadecimal, while the RSA script computes RIPEMD-160 itself with <code>Hash</code>.</div>
+
+<h2>4. Task 2 — RSA signature with RIPEMD-160</h2>
+
+<div class="step"><h3>Step 1. The digest of m</h3>
+<p>RIPEMD-160 of the 3991 bytes of m, converted to decimal:</p>
+<pre class="keep">hHex = Hash[mBytes, "RIPEMD160", "HexString"]    →  "ff54ed0b821b884213aef3b2849d12e8ed00d473"
+h    = FromDigits[hHex, 16]</pre>
+<div class="numhead"><span class="lbl"><i>h</i></span><span class="size">160 bits, 49 decimal digits</span></div><pre class="num">1457686558684570109442195082634129561706913911923</pre>
+</div>
+
+<div class="step"><h3>Step 2. Two random primes p and q</h3>
+<p>For <i>n</i> to have 3072 bits, <i>p</i> and <i>q</i> have 1536 bits each. Two 1536-bit numbers can still multiply to 3071 bits (2<sup>1535</sup>·2<sup>1535</sup> = 2<sup>3070</sup>), so both are drawn with their <b>top two bits set</b>, i.e. from [3·2<sup>1534</sup>, 2<sup>1536</sup>−1]: then <i>p</i>·<i>q</i> ≥ 9·2<sup>3068</sup> &gt; 2<sup>3071</sup>, and <i>n</i> has exactly 3072 bits.</p>
+<pre class="keep">p = RandomPrime[{3*2^1534, 2^1536 - 1}];   q = RandomPrime[{3*2^1534, 2^1536 - 1}];
+{PrimeQ[p], PrimeQ[q]}    →  {True, True}</pre>
+<div class="numhead"><span class="lbl"><i>p</i></span><span class="size">1536 bits, 463 decimal digits</span></div><pre class="num">1988345653349870747666006199758831835018142805130087463717725022732327810459924173317190562395089930304842502496537196141584541583985882392896722083457890880753353251064075501941400274976468967116268718474952242089366038312087513843918838709364290786922527661408297236986511496433777303992366573369198376467312335609295149906522227406544529126931597411203382442062467198117858598671545891815451744744550290806525148257092503002220164185161278388092226420305337947</pre>
+<div class="numhead"><span class="lbl"><i>q</i></span><span class="size">1536 bits, 463 decimal digits</span></div><pre class="num">2004118916761302271769783988152722959744903481400517168645585904027666703516255408555692321141317261879708425294572004988158208337723377707111030531064983648721302965481823568131147281127676818968057291071133513304404131966752579644503769050935275285121733298187486979409018508124736570846155881609650399659548496370475266989228193599302278275016367061959536576244393627615955374471572817010524094729708280316697143877789368991573917529454886083912723124364819369</pre>
+<p>Both pass 40 rounds of Miller–Rabin (a composite passes with probability below 4<sup>−40</sup>).</p>
+</div>
+
+<div class="step"><h3>Step 3. The modulus n = p·q</h3>
+<pre class="keep">n = p q;   BitLength[n]    →  3072</pre>
+<div class="numhead"><span class="lbl"><i>n</i></span><span class="size">3072 bits, 925 decimal digits</span></div><pre class="num">3984881136938586794511337879726343084597715593998997191445068858941763018899369907035562430717968353082760164751028863370440039926241570188899886402782213661037977159540769517367582540569211905497928602930470630660026752067299510565370456224102958914292684732313670770055231545075542541726222432282439142088031291498927289558993016196770803103367085066577755082125702167575091099059645950491690955753273550115236344150190649115461425178214762017596788532249597500828088609003133737806020768060666028898965650136210000891100344540935532949186608001518003206539612399061953364488294939333944110929875077246553936362983767719790566800933313117793202535033640074618698671492044973143923660231836146174498725221637057948311403469410507168927902725151900433653147049630867785296769649738180771331886298148188686024584288829432493172170716486100151550137673619968195779327273572236365217393265527454137848935659842322508605156295443</pre>
+<p><i>n</i> has 3072 bits, meeting the requirement of at least 3072.</p>
+</div>
+
+<div class="step"><h3>Step 4. Euler's function φ(n) = (p−1)(q−1)</h3>
+<p>φ(<i>n</i>) counts the numbers below <i>n</i> coprime with it; it is computable only by someone who knows <i>p</i> and <i>q</i>.</p>
+<div class="numhead"><span class="lbl">φ(<i>n</i>)</span><span class="size">3072 bits, 925 decimal digits</span></div><pre class="num">3984881136938586794511337879726343084597715593998997191445068858941763018899369907035562430717968353082760164751028863370440039926241570188899886402782213661037977159540769517367582540569211905497928602930470630660026752067299510565370456224102958914292684732313670770055231545075542541726222432282439142088031291498927289558993016196770803103367085066577755082125702167575091099059645950491690955753273550115236344150190649115461425178214762017596788532249597496835624038891960718370230580149111234135919363605605368527789417780941018973007026128635119670132420214511025573379093809591194189220614977238801321840109238245134350255034243045245646430887853990292689125406289579373753381391742657751890964922070985904050443873626290773397898166638025595130692070782091658435937669967763875581465292301381284076619815666513474865309890752286178407018964793992356305068702449014073082511393533660056134319495370317559060486138128</pre>
+</div>
+
+<div class="step"><h3>Step 5. The public exponent e</h3>
+<p><i>e</i> = 65537 = 2<sup>16</sup>+1, the standard choice: it is prime, and with only two 1-bits it makes verification fast. It must be coprime with φ(<i>n</i>), otherwise it has no inverse:</p>
+<pre class="keep">e = 65537;   GCD[e, phi]    →  1</pre>
+</div>
+
+<div class="step"><h3>Step 6. The private exponent d = e<sup>−1</sup> mod φ(n)</h3>
+<p><i>d</i> is found with the extended Euclidean algorithm (in Wolfram, <code>PowerMod[e, -1, phi]</code>), and checked:</p>
+<pre class="keep">d = PowerMod[e, -1, phi];   Mod[e d, phi]    →  1</pre>
+<div class="numhead"><span class="lbl"><i>d</i></span><span class="size">3072 bits, 925 decimal digits</span></div><pre class="num">3158196303366451572298295631641149063232829480566731970045139716531029997782201997975710640003692482528520465040102387846926562305398681617737293431907334174099723387456049399600067209968497727748720716004876253522627668784466848929244653657264320749611308690985311708919217872083994616167992421917118139054189744903577862077660806174778709492225609433497340078439524181546573794593238480774050077555896386263263361940660275961764833379337671146924558541794350421641807653754174461340435884515998391935147896074564725982298703769776728664372155334352148416716481351937335845505340671131974569820223118738431412144240870709530849544482256099807805076014251859404497701492715367536691096371034764885346729466061752580104125993561242795078508761056284044687478475494646120982361696687300661635059412964066790915417395448897209179227932855707407916733632152291941633605039502940933670731408082943024179817338435229936297979927377</pre>
+<p><b>Public key</b> (<i>n</i>, <i>e</i>) — published. <b>Private key</b> <i>d</i> (with <i>p</i>, <i>q</i>, φ) — kept secret; it is printed here only because this is a teaching key.</p>
+</div>
+
+<div class="step"><h3>Step 7. Signing: s = h<sup>d</sup> mod n</h3>
+<pre class="keep">s = PowerMod[h, d, n]</pre>
+<div class="numhead"><span class="lbl"><i>s</i> — the signature of m</span><span class="size">3071 bits, 925 decimal digits</span></div><pre class="num">2711820998768361594402053169204606873495141654124597841604588426439885165811826390986063072410403356870638719346767084733474846359405860968068184469804610447470960435574159983884572346427120178637947000035965972917355281938719690437175370951732622507988451922144150088848001999052900691319468392817740246906076431390747261763460395037621788475555958348280589802255942677213715325879798878392786486853758986501877801908732927194810180614393557711030771935532124305884477885117520375567835729956498093528231588965622673045664677584625529019553695864498430215662621514725251342271557349712216887213540926509368453669134941259291046431788039218514060267585905291866327581973784706860384505493879794658374896594422321631598476024815325331883496616011598951721302292377989414302458400648807448652412172917416099027989144390860111779693159990271576654748046259325130609574141633340518574872192932649939681856740317214633743502038223</pre>
+<p>The signature is a number below <i>n</i>, about as long as <i>n</i> (here 3071 bits), however short the digest. The signer sends m together with <i>s</i>.</p>
+</div>
+
+<div class="step"><h3>Step 8. Verifying: s<sup>e</sup> mod n = h ?</h3>
+<p>The verifier uses only the public key: raises <i>s</i> to <i>e</i>, and compares the result with the digest it computes itself from the message received.</p>
+<pre class="keep">hRecovered = PowerMod[s, e, n]
+hRecovered == h    →  True</pre>
+<div class="numhead"><span class="lbl"><i>s</i><sup><i>e</i></sup> mod <i>n</i></span><span class="size">160 bits, 49 decimal digits</span></div><pre class="num">1457686558684570109442195082634129561706913911923</pre>
+<div class="numhead"><span class="lbl"><i>h</i> = RIPEMD-160(m)</span><span class="size">160 bits, 49 decimal digits</span></div><pre class="num">1457686558684570109442195082634129561706913911923</pre>
+<p>The two are equal: the signature is <span class="ok">VALID</span> — m was signed with the private key matching (<i>n</i>, <i>e</i>), and it has not been changed since.</p>
+</div>
+
+<div class="step"><h3>Step 9. A forged message</h3>
+<p>Changing one character of m — the year “in 1863,” to “in 1864,” — gives a completely different digest:</p>
+<table>
+<tr><td>RIPEMD-160(m)</td><td><code>ff54ed0b821b884213aef3b2849d12e8ed00d473</code></td></tr>
+<tr><td>RIPEMD-160(forged)</td><td><code>74bf9dbecf2fa182f6efbf14449be27c15b2edca</code></td></tr>
+</table>
+<div class="numhead"><span class="lbl"><i>h</i> of the forged message</span><span class="size">159 bits, 48 decimal digits</span></div><pre class="num">666516113306423244091968775403785714360841858506</pre>
+<p><i>s</i><sup><i>e</i></sup> mod <i>n</i> is still the digest of the original, so the comparison fails: <span class="bad">INVALID</span>. To make it succeed, the forger would need <i>h</i><sub>forged</sub><sup><i>d</i></sup> mod <i>n</i>, which requires <i>d</i>.</p>
+</div>
+
+<div class="note"><b>Textbook RSA.</b> As the assignment asks, the digest is signed as a bare number. Real standards first pad it to the length of <i>n</i> — PKCS#1 v1.5 (as OpenSSL did in laboratory work No.&nbsp;5) or PSS — because unpadded RSA is multiplicative: from the signatures of <i>h</i><sub>1</sub> and <i>h</i><sub>2</sub> anyone can compute the signature of <i>h</i><sub>1</sub>·<i>h</i><sub>2</sub> mod <i>n</i>.</div>
+
+<h2>5. Task 3 — ElGamal signature with RIPEMD-128</h2>
+
+<div class="step"><h3>Step 1. The public parameters p and g</h3>
+<p>Given in the assignment:</p>
+<div class="numhead"><span class="lbl"><i>p</i></span><span class="size">2048 bits, 617 decimal digits</span></div><pre class="num">32317006071311007300153513477825163362488057133489075174588434139269806834136210002792056362640164685458556357935330816928829023080573472625273554742461245741026202527916572972862706300325263428213145766931414223654220941111348629991657478268034230553086349050635557712219187890332729569696129743856241741236237225197346402691855797767976823014625397933058015226858730761197532436467475855460715043896844940366130497697812854295958659597567051283852132784468522925504568272879113720098931873959143374175837826000278034973198552060607533234122603254684088120031105907484281003994966956119696956248629032338072839127039</pre>
+<p><i>g</i> = 2. Checking <i>p</i> before using it:</p>
+<pre class="keep">{PrimeQ[p], BitLength[p]}       →  {True, 2048}
+PrimeQ[(p - 1)/2]               →  True
+PowerMod[g, (p - 1)/2, p]       →  1</pre>
+<p><i>p</i> is a <b>safe prime</b>: <i>p</i> = 2<i>q</i> + 1 with <i>q</i> = (<i>p</i>−1)/2 also prime, so the group of nonzero residues mod <i>p</i> has order 2<i>q</i>. Since 2<sup><i>q</i></sup> ≡ 1, the element 2 has order <i>q</i> (a prime of 2047 bits): it generates the subgroup of quadratic residues, half of the group. For signatures this is as good as a full generator — the verification identity holds for any <i>g</i>, and a discrete logarithm in a subgroup of prime order of 2047 bits is just as hard.</p>
+</div>
+
+<div class="step"><h3>Step 2. The digest of m</h3>
+<p>RIPEMD-128 of the same 3991 bytes, computed with <code>ripemd.py</code> and converted to decimal:</p>
+<pre class="keep">hHex = "4a4ed2696dadfd07be6c03bc55bc5aa1";
+h    = FromDigits[hHex, 16]</pre>
+<div class="numhead"><span class="lbl"><i>h</i></span><span class="size">127 bits, 38 decimal digits</span></div><pre class="num">98772138501967527137340241565858945697</pre>
+</div>
+
+<div class="step"><h3>Step 3. The keys x and y</h3>
+<p>The private key is a random <i>x</i> with 1 &lt; <i>x</i> &lt; <i>p</i>−1 (<code>RandomInteger[{2, p - 2}]</code>); the public key is <i>y</i> = <i>g</i><sup><i>x</i></sup> mod <i>p</i>.</p>
+<pre class="keep">y = PowerMod[g, x, p]</pre>
+<div class="numhead"><span class="lbl"><i>x</i> — private</span><span class="size">2044 bits, 616 decimal digits</span></div><pre class="num">1459433458943609820719374912953900928740531609068782736957786764290483994370482448351796877251130449156378031888408790212742430819372558375245198288370749354769760964377895826006081843204899129880415634168669151564939957825626180374724863869364858932043340497845218017163007470822016657893815009203573080407402610870139607685025170860812823495952647736394354917521588852599979133905270371811765426790912877232779416990405325963484478414410559452387575231316284978775375864375651360034831144671009797556328664563618535283067709492781422984895738325704597263850918019571496637968703847888772726444637273999096021581287</pre>
+<div class="numhead"><span class="lbl"><i>y</i> — public</span><span class="size">2046 bits, 616 decimal digits</span></div><pre class="num">7996936841476520912815316955319816985881706227086653639524641979832208800154146083904938258146989740825237715476125149989296391963151467943567760054415868165055309941723814019023903051161364536760626884376532579776979895277299732213682522918476230364393225868000109096049285936615958039313733115304141030645441513216054759327925829793060439872836709004505225284827155699974077217959166389110612496216296248163127397539430955897867894378462662781509233688173829940743059248091428372914515825479089869727164321663798109693787251441078250812512407129757124420233238489699505416512546468690004470741945589068415947617847</pre>
+</div>
+
+<div class="step"><h3>Step 4. The secret k for this signature</h3>
+<p><i>k</i> is drawn the same way, and redrawn until gcd(<i>k</i>, <i>p</i>−1) = 1, so that <i>k</i> has an inverse modulo <i>p</i>−1. Since <i>p</i>−1 = 2<i>q</i>, this means <i>k</i> odd and not a multiple of <i>q</i>.</p>
+<pre class="keep">GCD[k, p - 1]                          →  1
+kInv = PowerMod[k, -1, p - 1];   Mod[k kInv, p - 1]    →  1</pre>
+<div class="numhead"><span class="lbl"><i>k</i></span><span class="size">2047 bits, 617 decimal digits</span></div><pre class="num">12543390848001436491459728596310975736236128224223638633912554633914116586605735398712254986708588351765693162988858998057978694057119651689933292666066743269398049846984929487195114120022937954692466500004871238791319746994490784240659929462754889820707564691727598478672117466866059874957960557974802401596003457361080872297883393070229132622016828575949179984327736451779227201356490783995684172846914462571012977630375823705011524988543057577492992485831568821684456552207503756233201402214481814151470363994103285893420334517493132420797505865993731063623237927226367904094843875811578306284447541449073333831187</pre>
+<div class="numhead"><span class="lbl"><i>k</i><sup>−1</sup> mod (<i>p</i>−1)</span><span class="size">2047 bits, 617 decimal digits</span></div><pre class="num">10628189206892776948826263099545574213443623856615667128580717268972013388579050340257523450321548023367048575504278620579583790836629859593487368939418252750582624075890889707559876305777468259092108343979100558952328449836497619029511952711502455014809617211184552620078081104154706486553123316298112420539146271876420591947840190548639749780074746463718823289833645574630206682229189993855285535989867751188066214822565207964947905691985045721786123616293628752336488413581447024602962228205978240150692933255146836977149453435823677162755671714550555185473026006236937244721788098525951493818082355238182313552375</pre>
+</div>
+
+<div class="step"><h3>Step 5. Signing: r = g<sup>k</sup> mod p, s = (h − x·r)·k<sup>−1</sup> mod (p−1)</h3>
+<pre class="keep">r = PowerMod[g, k, p]
+s = Mod[(h - x r) kInv, p - 1]</pre>
+<div class="numhead"><span class="lbl"><i>r</i></span><span class="size">2047 bits, 617 decimal digits</span></div><pre class="num">11779442574122083337085006597082772035790442785400444362804226104734812871357843172467565571334761896830735061614015518035542199890270450890415948533716409832767176055758095822948501964802080085540915250307376421583440565492725134748864902745584359645681234694544632746760870636615105907643797688154425956059499970174421556209677092384490022893708780834444836106317198952505968554475544113594523456520826718459000721542014095618718411711216010011090248322904752126786529832707414370307842811829758751726827485127350723346993107414102683291414792242013259922768041481616983615728154372036775442978614356785674006478044</pre>
+<div class="numhead"><span class="lbl"><i>s</i></span><span class="size">2048 bits, 617 decimal digits</span></div><pre class="num">24054926280519094172850027024980626770685561595492035829217682116286624173226400950414695183342125143873755689559128178078292924994370581237100447180246052620335180755880193478815212857313384429357505870789357767211574299346536664787973358605072405082761735503924236095447610178893879702987710479491284681360379175242506868016638764873042741265104454554640963745994710745137731373601508394035813368580062527109387267047688526091263656615335832940980481524460449955599097166309478071798994109848530296559050382685886423918914816626936224845766497787995602814386523177006515605759521462556154887951264897432840207817653</pre>
+<p>The signature is the pair (<i>r</i>, <i>s</i>), about 4096 bits in all — twice the size of <i>p</i>. Note that <i>h</i> − <i>x</i>·<i>r</i> is negative here; <code>Mod</code> (like Python's <code>%</code>) brings it back into [0, <i>p</i>−2].</p>
+</div>
+
+<div class="step"><h3>Step 6. Verifying: g<sup>h</sup> ≡ y<sup>r</sup>·r<sup>s</sup> (mod p) ?</h3>
+<p>The verifier first checks 0 &lt; <i>r</i> &lt; <i>p</i>, then computes both sides from public values only — <i>p</i>, <i>g</i>, <i>y</i>, the signature, and the digest of the message received:</p>
+<pre class="keep">lhs = PowerMod[g, h, p]
+rhs = Mod[PowerMod[y, r, p] PowerMod[r, s, p], p]
+lhs == rhs    →  True</pre>
+<div class="numhead"><span class="lbl"><i>g</i><sup><i>h</i></sup> mod <i>p</i></span><span class="size">2045 bits, 616 decimal digits</span></div><pre class="num">2796638942339225611039649223075344409696666836483405896643225975855641207789820826107739323724411533393977310880053124028572549439352156791318476570689659603673054909337965885371342448428639756476900867961509783286263646316736172826290055669626212161605031395558429482084308766137925863198940701193387756513664093965050235928716017285259674718315021983308744828673694741270097388370326190056697130662804011992748751018642100499369432466561083972160526664638477299564727964474276453469780019433792895944312742879914865053521320315562635781048595052081808313170149063809238567562076104660063410016081692120815517975469</pre>
+<div class="numhead"><span class="lbl"><i>y</i><sup><i>r</i></sup>·<i>r</i><sup><i>s</i></sup> mod <i>p</i></span><span class="size">2045 bits, 616 decimal digits</span></div><pre class="num">2796638942339225611039649223075344409696666836483405896643225975855641207789820826107739323724411533393977310880053124028572549439352156791318476570689659603673054909337965885371342448428639756476900867961509783286263646316736172826290055669626212161605031395558429482084308766137925863198940701193387756513664093965050235928716017285259674718315021983308744828673694741270097388370326190056697130662804011992748751018642100499369432466561083972160526664638477299564727964474276453469780019433792895944312742879914865053521320315562635781048595052081808313170149063809238567562076104660063410016081692120815517975469</pre>
+<p>The two sides are equal: the signature is <span class="ok">VALID</span>.</p>
+</div>
+
+<div class="step"><h3>Step 7. A forged message</h3>
+<p>The same one-character change (“in 1863,” → “in 1864,”):</p>
+<table>
+<tr><td>RIPEMD-128(m)</td><td><code>4a4ed2696dadfd07be6c03bc55bc5aa1</code></td></tr>
+<tr><td>RIPEMD-128(forged)</td><td><code>77360e6cf68599ac003ad592e801db68</code></td></tr>
+</table>
+<div class="numhead"><span class="lbl"><i>g</i><sup><i>h</i><sub>forged</sub></sup> mod <i>p</i></span><span class="size">2048 bits, 617 decimal digits</span></div><pre class="num">29719455609324159058295192183483899165639878087425829131065858222483455706088570861651328393676958117267457886901837972090836032893883140412586036519906865477082635193633306324121557333659463589462897471775366517026011871669854492056400299164363210063371495815657071849319173097960206222652610424821348592861150461496350451731637239080439438479737508212646367801905139455803819839138267421778596978531867496091163794999662547230599305900038705095534157194452449449984570081191319346411279293872629267371270605886463868462422511514069976419569940672844486619100361757441784176859010767533220913627330801845264964889933</pre>
+<p>This no longer equals <i>y</i><sup><i>r</i></sup>·<i>r</i><sup><i>s</i></sup> mod <i>p</i>: <span class="bad">INVALID</span>.</p>
+</div>
+
+<h2>6. Verification</h2>
+
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>RIPEMD-160 and RIPEMD-128: the 9 official test vectors of each</td><td class="ok">all 18 match</td></tr>
+<tr><td>RIPEMD-160 of m against <code>openssl dgst -ripemd160</code></td><td class="ok">same digest</td></tr>
+<tr><td>m is byte for byte the plaintext of laboratory work No.&nbsp;2</td><td class="ok">yes</td></tr>
+<tr><td>RSA: <i>p</i>, <i>q</i> prime; <i>n</i> = <i>p</i>·<i>q</i> has ≥ 3072 bits; gcd(<i>e</i>, φ) = 1; <i>e</i>·<i>d</i> ≡ 1</td><td class="ok">all hold (3072 bits)</td></tr>
+<tr><td>RSA: the signature of m verifies</td><td class="ok">VALID</td></tr>
+<tr><td>RSA: forged message / <i>s</i>+1 / <i>s</i>+<i>n</i> / another public key</td><td class="bad">INVALID in all four</td></tr>
+<tr><td>RSA: freshly drawn 3072-bit keys sign and verify</td><td class="ok">yes</td></tr>
+<tr><td>ElGamal: <i>p</i> is the 2048-bit prime of the assignment, and a safe prime</td><td class="ok">yes</td></tr>
+<tr><td>ElGamal: the signature of m verifies</td><td class="ok">VALID</td></tr>
+<tr><td>ElGamal: forged message / <i>s</i>+1 / <i>r</i>+1 / <i>r</i> = 0 / <i>r</i>+<i>p</i> / another public key</td><td class="bad">INVALID in all six</td></tr>
+<tr><td>ElGamal: a <i>k</i> not invertible modulo <i>p</i>−1 is refused</td><td class="ok">yes</td></tr>
+<tr><td>the Wolfram scripts contain exactly the values of <code>keys.json</code></td><td class="ok">yes</td></tr>
+</table>
+
+<p>These are the 29 checks of <code>tests/test_lab6.py</code> (<code>python3 -m unittest discover -s tests</code>), which all pass. To make sure the checks can fail, two bugs were planted in a copy of the code — one constant of RIPEMD-128 changed, and the sign in <i>s</i> = (<i>h</i> − <i>x</i>·<i>r</i>)·<i>k</i><sup>−1</sup> flipped — and 12 checks failed, among them every RIPEMD-128 test vector and the ElGamal verification.</p>
+
+<h2>7. Conclusions</h2>
+
+<p>The message recovered in laboratory work No.&nbsp;2 was signed and verified twice: with RSA over a 3072-bit modulus and the RIPEMD-160 digest, and with ElGamal over the given 2048-bit prime and the RIPEMD-128 digest. Both signatures verify, and both stop verifying as soon as a single character of the message is changed — which is what a digital signature guarantees: the <b>origin</b> of the message (only the holder of <i>d</i>, or of <i>x</i>, could have produced it) and its <b>integrity</b> (any change alters the digest).</p>
+
+<p>The two schemes differ in ways visible in the numbers. RSA needs its own key generation — two secret primes — while ElGamal works over public parameters shared by everyone and needs only a random exponent. An RSA signature is one number as long as <i>n</i>; an ElGamal signature is two numbers and, because of the random <i>k</i>, a different pair each time the same message is signed, whereas RSA always gives the same <i>s</i>. That randomness is also ElGamal's weak point: a repeated or predictable <i>k</i> exposes the private key.</p>
+
+<p>The hash function is the other half of the security. A signature is only as strong as the collision resistance of the digest it signs: whoever finds two messages with the same digest can move a signature from one to the other. With 2<sup>64</sup> for RIPEMD-128 and 2<sup>80</sup> for RIPEMD-160, both are below the 112–128 bits that a 3072-bit modulus provides, so in practice they would be the weakest link; modern signatures pair such keys with SHA-256 or SHA-3.</p>
+
+<h2>8. Source code</h2>
+
+<p>In the Wolfram listings the message (5&nbsp;KB of Base64) and the long numbers are shortened to their two ends; the files contain them in full.</p>
+
+<h3>wolfram/task2_rsa.wl</h3>
+<pre>(* Laboratory Work No. 6, task 2 - RSA signature with RIPEMD-160.
+   Mutu Adrian, FAF-242.  k = 16, so i = (16 mod 24) + 1 = 17: RIPEMD-160.
+
+   Run it in Mathematica or in the Wolfram Cloud (wolframcloud.com): paste
+   it into a notebook and evaluate.  Lines ending in &quot;;&quot; print nothing; the
+   others print their value. *)
+
+(* 1. The message m: the plaintext of laboratory work No. 2, 3991 bytes of
+      UTF-8 text, written here in Base64 so that every byte is exact. *)
+mBytes = ByteArray[&quot;VGhlIGZpcnN0IG9uZSB3YXMgd2FpdGluZyBpbiB0aGUgd2luZ3MuIFRoaXMg … IDE3OTcgdG8xODAwLg==&quot;];
+Length[mBytes]
+m = ByteArrayToString[mBytes, &quot;UTF-8&quot;];
+StringTake[m, 39]
+
+(* 2. The hash of m with RIPEMD-160, in hexadecimal and in decimal. *)
+hHex = Hash[mBytes, &quot;RIPEMD160&quot;, &quot;HexString&quot;]
+hHex == &quot;ff54ed0b821b884213aef3b2849d12e8ed00d473&quot;
+h = FromDigits[hHex, 16]
+
+(* 3. Two primes of 1536 bits.  They were drawn with
+         RandomPrime[{3*2^1534, 2^1536 - 1}]
+      (top two bits set, so that n = p q has exactly 3072 bits) and are
+      written out so that the results match the report.  To draw new ones,
+      evaluate the RandomPrime call instead. *)
+p = 198834565334987074766600619975…88092226420305337947;
+q = 200411891676130227176978398815…83912723124364819369;
+{PrimeQ[p], PrimeQ[q], BitLength[p], BitLength[q]}
+
+(* 4. The modulus and Euler&#x27;s function. *)
+n = p q;
+BitLength[n]
+phi = (p - 1) (q - 1);
+
+(* 5. The public exponent e must be coprime with phi. *)
+e = 65537;
+GCD[e, phi]
+
+(* 6. The private exponent d = e^-1 mod phi. *)
+d = PowerMod[e, -1, phi];
+Mod[e d, phi]
+d
+
+(* 7. Signing with the private key: s = h^d mod n. *)
+s = PowerMod[h, d, n]
+
+(* 8. Verifying with the public key: s^e mod n must give back h. *)
+hRecovered = PowerMod[s, e, n]
+hRecovered == h
+
+(* 9. The same signature does not fit a forged message (1863 -&gt; 1864). *)
+mForged = StringReplace[m, &quot;in 1863,&quot; -&gt; &quot;in 1864,&quot;];
+hForged = FromDigits[Hash[StringToByteArray[mForged, &quot;UTF-8&quot;], &quot;RIPEMD160&quot;, &quot;HexString&quot;], 16]
+PowerMod[s, e, n] == hForged
+
+(* The signature is the one in the report: *)
+s == 271182099876836159440205316920…17214633743502038223
+</pre>
+
+<h3>wolfram/task3_elgamal.wl</h3>
+<pre>(* Laboratory Work No. 6, task 3 - ElGamal signature with RIPEMD-128.
+   Mutu Adrian, FAF-242.  k = 16, so i = (16 mod 24) + 1 = 17: RIPEMD-128.
+
+   Run it in Mathematica or in the Wolfram Cloud (wolframcloud.com): paste
+   it into a notebook and evaluate.  Lines ending in &quot;;&quot; print nothing; the
+   others print their value. *)
+
+(* 1. The public parameters from the assignment: p of 2048 bits, g = 2. *)
+p = 323170060713110073001535134778…29032338072839127039;
+g = 2;
+{PrimeQ[p], BitLength[p]}
+(* p is a safe prime: (p-1)/2 is prime as well, and g = 2 has order (p-1)/2. *)
+PrimeQ[(p - 1)/2]
+PowerMod[g, (p - 1)/2, p]
+
+(* 2. The message m: the plaintext of laboratory work No. 2 (3991 bytes). *)
+mBytes = ByteArray[&quot;VGhlIGZpcnN0IG9uZSB3YXMgd2FpdGluZyBpbiB0aGUgd2luZ3MuIFRoaXMg … IDE3OTcgdG8xODAwLg==&quot;];
+Length[mBytes]
+
+(* 3. The hash of m with RIPEMD-128.  Wolfram&#x27;s Hash has &quot;RIPEMD160&quot; but no
+      RIPEMD-128, so the digest was computed with ripemd.py (checked against
+      the official test vectors of RIPEMD-128) and is entered here in
+      hexadecimal; FromDigits turns it into the decimal number h. *)
+hHex = &quot;4a4ed2696dadfd07be6c03bc55bc5aa1&quot;;
+h = FromDigits[hHex, 16]
+
+(* 4. The private key x, 1 &lt; x &lt; p-1, drawn with RandomInteger[{2, p - 2}],
+      and the public key y = g^x mod p. *)
+x = 145943345894360982071937491295…37273999096021581287;
+y = PowerMod[g, x, p]
+
+(* 5. The per-signature secret k, drawn with RandomInteger[{2, p - 2}] until
+      GCD[k, p - 1] == 1, and its inverse modulo p-1. *)
+k = 125433908480014364914597285963…47541449073333831187;
+GCD[k, p - 1]
+kInv = PowerMod[k, -1, p - 1];
+Mod[k kInv, p - 1]
+
+(* 6. Signing: r = g^k mod p,  s = (h - x r) k^-1 mod (p-1). *)
+r = PowerMod[g, k, p]
+s = Mod[(h - x r) kInv, p - 1]
+
+(* 7. Verifying: g^h mod p must equal y^r r^s mod p. *)
+lhs = PowerMod[g, h, p]
+rhs = Mod[PowerMod[y, r, p] PowerMod[r, s, p], p]
+lhs == rhs
+
+(* 8. A forged message (1863 -&gt; 1864) has a different hash, and the check fails.
+      Its RIPEMD-128 digest, also computed with ripemd.py: *)
+hForged = FromDigits[&quot;77360e6cf68599ac003ad592e801db68&quot;, 16];
+PowerMod[g, hForged, p] == rhs
+
+(* The signature is the one in the report: *)
+{r, s} == {117794425741220833370850065970…14356785674006478044, 240549262805190941728500270249…64897432840207817653}
+</pre>
+
+<h3>rsa_signature.py</h3>
+<pre>&quot;&quot;&quot;Task 2: the RSA signature, with a modulus n of at least 3072 bits.
+
+    keys        n = p*q,  phi = (p-1)(q-1),  e*d = 1 (mod phi)
+    signing     s = h^d mod n          (with the private key d)
+    verifying   s^e mod n == h         (with the public key e, n)
+
+h is the hash of the message read as a number (decimal), as the lab asks.
+This is &quot;textbook&quot; RSA applied to the hash; real standards (PKCS#1, PSS)
+first pad h to the size of n.
+&quot;&quot;&quot;
+
+from collections import namedtuple
+
+import numtheory
+
+MODULUS_BITS = 3072
+PUBLIC_EXPONENT = 65537
+
+PublicKey = namedtuple(&quot;PublicKey&quot;, &quot;n e&quot;)
+PrivateKey = namedtuple(&quot;PrivateKey&quot;, &quot;p q n phi e d&quot;)
+
+
+def draw_primes(bits=MODULUS_BITS):
+    &quot;&quot;&quot;Two distinct primes of bits/2 bits each, so that n has `bits` bits.&quot;&quot;&quot;
+    p = numtheory.random_prime(bits // 2)
+    while True:
+        q = numtheory.random_prime(bits // 2)
+        if q != p:
+            return p, q
+
+
+def make_keys(p, q, e=PUBLIC_EXPONENT):
+    &quot;&quot;&quot;The key pair built from the primes p and q.&quot;&quot;&quot;
+    n = p * q
+    phi = (p - 1) * (q - 1)
+    if numtheory.gcd(e, phi) != 1:
+        raise ValueError(&quot;e = %d is not invertible modulo phi(n); draw other primes&quot; % e)
+    d = numtheory.inverse(e, phi)
+    return PublicKey(n, e), PrivateKey(p, q, n, phi, e, d)
+
+
+def sign(h, private):
+    if not 0 &lt;= h &lt; private.n:
+        raise ValueError(&quot;the hash must be smaller than n&quot;)
+    return pow(h, private.d, private.n)
+
+
+def recover(s, public):
+    &quot;&quot;&quot;What the signature turns back into under the public key.&quot;&quot;&quot;
+    return pow(s, public.e, public.n)
+
+
+def verify(h, s, public):
+    return 0 &lt;= s &lt; public.n and recover(s, public) == h
+</pre>
+
+<h3>elgamal_signature.py</h3>
+<pre>&quot;&quot;&quot;Task 3: the ElGamal signature, over the prime p and generator g of the lab.
+
+    keys        private x, 1 &lt; x &lt; p-1;   public y = g^x mod p
+    signing     k random with gcd(k, p-1) = 1
+                r = g^k mod p
+                s = (h - x*r) * k^-1 mod (p-1)
+    verifying   0 &lt; r &lt; p  and  g^h == y^r * r^s (mod p)
+
+Why it works: y^r * r^s = g^(x*r) * g^(k*s) = g^(x*r + k*s), and
+k*s = h - x*r (mod p-1), so the exponent is h (mod p-1), and g^(p-1) = 1.
+
+k must be secret and new for every signature: two signatures made with the
+same k give away x.
+&quot;&quot;&quot;
+
+from collections import namedtuple
+
+import numtheory
+
+# p and g as given in the assignment: p has 2048 bits.
+P = int(
+    "3231700607131100730015…"  # the 617 digits of p, as in section 5
+)
+G = 2
+
+Signature = namedtuple(&quot;Signature&quot;, &quot;r s&quot;)
+
+
+def draw_private_key(p=P):
+    return numtheory.random_below(p - 2, 2)
+
+
+def public_key(x, p=P, g=G):
+    return pow(g, x, p)
+
+
+def draw_k(p=P):
+    &quot;&quot;&quot;A fresh k, 1 &lt; k &lt; p-1, invertible modulo p-1.&quot;&quot;&quot;
+    while True:
+        k = numtheory.random_below(p - 2, 2)
+        if numtheory.gcd(k, p - 1) == 1:
+            return k
+
+
+def sign(h, x, k, p=P, g=G):
+    if numtheory.gcd(k, p - 1) != 1:
+        raise ValueError(&quot;k must be invertible modulo p-1&quot;)
+    r = pow(g, k, p)
+    s = (h - x * r) * numtheory.inverse(k, p - 1) % (p - 1)
+    return Signature(r, s)
+
+
+def verify(h, signature, y, p=P, g=G):
+    r, s = signature
+    if not (0 &lt; r &lt; p and 0 &lt;= s &lt; p - 1):
+        return False
+    return pow(g, h, p) == pow(y, r, p) * pow(r, s, p) % p
+</pre>
+
+<h3>ripemd.py</h3>
+<pre>&quot;&quot;&quot;RIPEMD-128 and RIPEMD-160, written out from the specification.
+
+Dobbertin, Bosselaers and Preneel, &quot;RIPEMD-160: A strengthened version of
+RIPEMD&quot; (1996), with RIPEMD-128 from the same paper.
+
+Both functions work like MD4: the message is padded to a multiple of 64
+bytes, cut into 16 little-endian 32-bit words per block, and every block is
+mixed into the state by two independent lines of rounds (left and right)
+whose results are combined at the end.  RIPEMD-160 keeps five state words
+and runs five rounds of 16 steps on each line; RIPEMD-128 keeps four words
+and runs four rounds.
+
+Wolfram&#x27;s Hash offers &quot;RIPEMD160&quot; but has no RIPEMD-128, and OpenSSL has
+dropped RIPEMD-128 too, which is why the lab carries its own implementation.
+&quot;&quot;&quot;
+
+import struct
+
+MASK = 0xFFFFFFFF
+
+# Order in which the 16 message words are read, step by step.
+R_LEFT = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8,
+    3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12,
+    1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2,
+    4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13,
+]
+R_RIGHT = [
+    5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12,
+    6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2,
+    15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13,
+    8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14,
+    12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11,
+]
+
+# Left-rotation amounts, step by step.
+S_LEFT = [
+    11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8,
+    7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12,
+    11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5,
+    11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12,
+    9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6,
+]
+S_RIGHT = [
+    8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6,
+    9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11,
+    9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5,
+    15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8,
+    8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11,
+]
+
+IV = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]
+
+
+def _rol(x, n):
+    x &amp;= MASK
+    return ((x &lt;&lt; n) | (x &gt;&gt; (32 - n))) &amp; MASK
+
+
+# The five Boolean functions, one per round.
+def _f1(x, y, z):
+    return x ^ y ^ z
+
+
+def _f2(x, y, z):
+    return (x &amp; y) | (~x &amp; z)
+
+
+def _f3(x, y, z):
+    return (x | ~y) ^ z
+
+
+def _f4(x, y, z):
+    return (x &amp; z) | (y &amp; ~z)
+
+
+def _f5(x, y, z):
+    return x ^ (y | ~z)
+
+
+def _pad(message):
+    &quot;&quot;&quot;MD4-style padding: a 1 bit, zeros, then the bit length (64 bits, LE).&quot;&quot;&quot;
+    bit_length = (8 * len(message)) &amp; 0xFFFFFFFFFFFFFFFF
+    padded = message + b&quot;\x80&quot;
+    padded += b&quot;\x00&quot; * ((56 - len(padded)) % 64)
+    return padded + struct.pack(&quot;&lt;Q&quot;, bit_length)
+
+
+def _blocks(message):
+    padded = _pad(message)
+    for start in range(0, len(padded), 64):
+        yield struct.unpack(&quot;&lt;16I&quot;, padded[start:start + 64])
+
+
+def ripemd160(message):
+    &quot;&quot;&quot;The 20-byte RIPEMD-160 digest of `message` (bytes).&quot;&quot;&quot;
+    functions = [_f1, _f2, _f3, _f4, _f5]
+    k_left = [0x00000000, 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xA953FD4E]
+    k_right = [0x50A28BE6, 0x5C4DD124, 0x6D703EF3, 0x7A6D76E9, 0x00000000]
+    h = list(IV)
+
+    for x in _blocks(bytes(message)):
+        al, bl, cl, dl, el = h
+        ar, br, cr, dr, er = h
+        for j in range(80):
+            rnd = j // 16
+            # left line: rounds use f1, f2, f3, f4, f5
+            t = _rol(al + functions[rnd](bl, cl, dl) + x[R_LEFT[j]] + k_left[rnd],
+                     S_LEFT[j]) + el
+            al, el, dl, cl, bl = el, dl, _rol(cl, 10), bl, t &amp; MASK
+            # right line: rounds use f5, f4, f3, f2, f1
+            t = _rol(ar + functions[4 - rnd](br, cr, dr) + x[R_RIGHT[j]] + k_right[rnd],
+                     S_RIGHT[j]) + er
+            ar, er, dr, cr, br = er, dr, _rol(cr, 10), br, t &amp; MASK
+        h = [
+            (h[1] + cl + dr) &amp; MASK,
+            (h[2] + dl + er) &amp; MASK,
+            (h[3] + el + ar) &amp; MASK,
+            (h[4] + al + br) &amp; MASK,
+            (h[0] + bl + cr) &amp; MASK,
+        ]
+    return struct.pack(&quot;&lt;5I&quot;, *h)
+
+
+def ripemd128(message):
+    &quot;&quot;&quot;The 16-byte RIPEMD-128 digest of `message` (bytes).&quot;&quot;&quot;
+    functions = [_f1, _f2, _f3, _f4]
+    k_left = [0x00000000, 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC]
+    k_right = [0x50A28BE6, 0x5C4DD124, 0x6D703EF3, 0x00000000]
+    h = list(IV[:4])
+
+    for x in _blocks(bytes(message)):
+        al, bl, cl, dl = h
+        ar, br, cr, dr = h
+        for j in range(64):
+            rnd = j // 16
+            # left line: rounds use f1, f2, f3, f4
+            t = _rol(al + functions[rnd](bl, cl, dl) + x[R_LEFT[j]] + k_left[rnd],
+                     S_LEFT[j])
+            al, dl, cl, bl = dl, cl, bl, t
+            # right line: rounds use f4, f3, f2, f1
+            t = _rol(ar + functions[3 - rnd](br, cr, dr) + x[R_RIGHT[j]] + k_right[rnd],
+                     S_RIGHT[j])
+            ar, dr, cr, br = dr, cr, br, t
+        h = [
+            (h[1] + cl + dr) &amp; MASK,
+            (h[2] + dl + ar) &amp; MASK,
+            (h[3] + al + br) &amp; MASK,
+            (h[0] + bl + cr) &amp; MASK,
+        ]
+    return struct.pack(&quot;&lt;4I&quot;, *h)
+
+
+HASHES = {&quot;RIPEMD-128&quot;: ripemd128, &quot;RIPEMD-160&quot;: ripemd160}
+
+
+def digest_hex(name, message):
+    return HASHES[name](message).hex()
+
+
+def digest_int(name, message):
+    &quot;&quot;&quot;The digest read as one big-endian number, as the lab asks (decimal).&quot;&quot;&quot;
+    return int(digest_hex(name, message), 16)
+</pre>
+
+<h3>numtheory.py</h3>
+<pre>&quot;&quot;&quot;The number theory both signatures need: primality, random primes, inverses.&quot;&quot;&quot;
+
+import random
+
+_SMALL_PRIMES = [p for p in range(3, 2000, 2) if all(p % q for q in range(3, int(p ** 0.5) + 1, 2))]
+
+_rng = random.SystemRandom()
+
+
+def is_probable_prime(n, rounds=40):
+    &quot;&quot;&quot;Miller-Rabin with `rounds` random bases: a composite passes with
+    probability at most 4**-rounds.&quot;&quot;&quot;
+    if n &lt; 2:
+        return False
+    if n in (2, 3):
+        return True
+    if n % 2 == 0:
+        return False
+    for p in _SMALL_PRIMES:
+        if n % p == 0:
+            return n == p
+    d, r = n - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        r += 1
+    for _ in range(rounds):
+        a = _rng.randrange(2, n - 1)
+        x = pow(a, d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(r - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def random_prime(bits):
+    &quot;&quot;&quot;A random prime of exactly `bits` bits whose top two bits are set.
+
+    With the top two bits set, the product of two such primes always has
+    exactly 2*bits bits: it is at least (3 * 2**(bits-2))**2 &gt; 2**(2*bits-1).
+    &quot;&quot;&quot;
+    while True:
+        candidate = _rng.getrandbits(bits) | (0b11 &lt;&lt; (bits - 2)) | 1
+        if is_probable_prime(candidate):
+            return candidate
+
+
+def random_below(upper, lower=2):
+    &quot;&quot;&quot;A random integer in [lower, upper].&quot;&quot;&quot;
+    return _rng.randint(lower, upper)
+
+
+def gcd(a, b):
+    while b:
+        a, b = b, a % b
+    return a
+
+
+def inverse(a, m):
+    &quot;&quot;&quot;a**-1 mod m, by the extended Euclidean algorithm.&quot;&quot;&quot;
+    old_r, r = a % m, m
+    old_s, s = 1, 0
+    while r:
+        q = old_r // r
+        old_r, r = r, old_r - q * r
+        old_s, s = s, old_s - q * s
+    if old_r != 1:
+        raise ValueError(&quot;%d has no inverse modulo %d&quot; % (a, m))
+    return old_s % m
+</pre>
+
+</body>
+</html>
